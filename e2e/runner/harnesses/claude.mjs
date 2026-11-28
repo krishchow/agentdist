@@ -12,6 +12,12 @@ export const claude = {
   id: "claude",
   version: ["claude", "--version"],
   mock: "llm",
+  // Moves ~/.claude, and ~/.claude.json into it.
+  relocate: (dir) => ({
+    env: { CLAUDE_CONFIG_DIR: dir },
+    from: ".claude",
+    untouched: [".claude", ".claude.json"],
+  }),
   env: () => ({
     ANTHROPIC_BASE_URL: MOCK_LLM,
     ANTHROPIC_API_KEY: "probe",
@@ -25,6 +31,14 @@ export const claude = {
   session: (_cell, prompt) => ["claude", "-p", prompt, ...flags],
   listed: ["skill", "agent", "command", "mcpServer"],
   hookEvents: ALL_EVENTS,
+  known: {
+    "local/check:subdir": {
+      because:
+        "Started in a subdirectory of the project, Claude Code 2.1.332 runs none of the project's hooks; it still loads the project's skills, subagents and MCP servers",
+      detail:
+        "lost: SessionStart \\(SessionStart never fired\\); UserPromptSubmit .* SessionEnd \\(SessionEnd never fired\\)$",
+    },
+  },
   /** The first stream-json event lists everything the session loaded, before any model call. */
   readSession(cell, result, ctx) {
     const init = result.stdout

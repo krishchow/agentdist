@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { ALL_EVENTS, MOCK_LLM, writeFile } from "../lib.mjs";
 
 const exec = (prompt) => [
@@ -12,12 +11,15 @@ const exec = (prompt) => [
 
 export const factory = {
   id: "factory",
+  sharesUserSkills: true,
   version: ["droid", "--version"],
   mock: "llm",
+  // Takes the place of the home directory: .factory and .agents/skills are looked for inside it.
+  relocate: (dir) => ({ env: { FACTORY_HOME_OVERRIDE: dir }, from: "", untouched: [".factory", ".agents"] }),
   // The same file agentdist registers hooks in, so the install has to keep this.
   setup(cell) {
     writeFile(
-      join(cell.home, ".factory", "settings.json"),
+      cell.config(".factory", "settings.json"),
       `${JSON.stringify(
         {
           customModels: [
@@ -46,4 +48,13 @@ export const factory = {
   // A guard process outlives the session for a few seconds.
   leftovers: "droid-mcp-guard",
   hookEvents: ALL_EVENTS,
+  // A subagent runs in Factory's daemon, which a headless `droid exec` here cannot reach.
+  delegate: false,
+  known: {
+    "local/check:subdir": {
+      because:
+        "Started in a subdirectory of the project, Factory Droid 1.20.0 runs none of the project's hooks; it still loads the project's skills, subagents and MCP servers",
+      detail: "lost: SessionStart .*SessionEnd never fired\\)$",
+    },
+  },
 };

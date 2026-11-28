@@ -1,10 +1,10 @@
-import { join } from "node:path";
 import { ALL_EVENTS, MOCK_LLM, writeFile } from "../lib.mjs";
 
 export const copilot = {
   id: "copilot",
   version: ["copilot", "--version"],
   mock: "llm",
+  relocate: (dir) => ({ env: { COPILOT_HOME: dir }, from: ".copilot", untouched: [".copilot"] }),
   env: () => ({
     COPILOT_OFFLINE: "true",
     COPILOT_PROVIDER_BASE_URL: `${MOCK_LLM}/v1`,
@@ -17,7 +17,7 @@ export const copilot = {
   // A project's MCP servers and hooks load only in a trusted folder.
   async consent(cell, ctx) {
     if (cell.scope !== "local") return;
-    writeFile(join(cell.home, ".copilot", "config.json"), JSON.stringify({ trustedFolders: [cell.repo] }));
+    writeFile(cell.config(".copilot", "config.json"), JSON.stringify({ trustedFolders: [cell.repo] }));
     ctx.note("trusted the project in ~/.copilot/config.json", ["mcpServer", "hook"]);
   },
   async introspect(_cell, ctx) {

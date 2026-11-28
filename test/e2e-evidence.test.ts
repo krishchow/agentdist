@@ -1,9 +1,21 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // The end-to-end runner is plain JavaScript run inside the e2e image; its evidence logic is tested here.
 import {
+  checkAgent,
+  checkHookBlock,
+  checkHooksOnce,
+  checkMcpCall,
+  checkSkillBody,
+  checkSkillScript,
   checkToolRef,
+  combine,
   Evidence,
   HTTP_TOKEN,
+  knownCheck,
+  makeCell,
   ownRecords,
   PASSTHROUGH,
   scanCommand,
@@ -258,5 +270,122 @@ describe("e2e evidence", () => {
     expect(checkToolRef(skill("probe/stdio_canary"), offered).ok).toBe(false);
     expect(checkToolRef(skill("`stdio_canary` (probe MCP tool)"), offered).ok).toBe(true);
     expect(checkToolRef("no reference", offered).ok).toBe(false);
+  });
+
+  it("fails a hook event that fired more often than the harness fires it alone", () => {
+    const fired = (...events: string[]) => events.map((event) => ({ event }));
+    expect(checkHooksOnce([]).status).toBe("unverified");
+    expect(checkHooksOnce(fired("SessionStart", "PreToolUse", "Stop")).status).toBe("pass");
+    const twice = checkHooksOnce(fired("SessionStart", "PreToolUse", "PreToolUse"));
+    expect(twice.status).toBe("fail");
+    expect(twice.detail).toBe("PreToolUse fired 2 times, expected 1");
+    const repeats = { UserPromptSubmit: 2 };
+    expect(checkHooksOnce(fired("UserPromptSubmit", "UserPromptSubmit"), repeats).status).toBe("pass");
+    expect(
+      checkHooksOnce(fired("UserPromptSubmit", "UserPromptSubmit", "UserPromptSubmit"), repeats).status,
+    ).toBe("fail");
+  });
+
+  it("names a harness's files where a relocated cell moved them", () => {
+    const root = mkdtempSync(join(tmpdir(), "agentdist-cell-"));
+    const solo = makeCell(root, "codex", "user");
+    expect(solo.name).toBe("codex-user");
+    expect(solo.config(".codex", "config.toml")).toBe(join(solo.home, ".codex/config.toml"));
+
+    const dir = makeCell(root, "codex", "user", "relocated", (moved: string) => ({
+      env: { CODEX_HOME: moved },
+      from: ".codex",
+      untouched: [".codex"],
+    }));
+    expect(dir.name).toBe("codex-relocated-user");
+    expect(dir.env.CODEX_HOME).toBe(dir.moved);
+    expect(dir.config(".codex", "config.toml")).toBe(join(dir.moved!, "config.toml"));
+    expect(dir.config(".agents", "skills")).toBe(join(dir.home, ".agents/skills"));
+
+    const home = makeCell(root, "gemini", "user", "relocated", (moved: string) => ({
+      env: { GEMINI_CLI_HOME: moved },
+      from: "",
+      untouched: [".gemini"],
+    }));
+    expect(home.config(".gemini", "settings.json")).toBe(join(home.moved!, ".gemini/settings.json"));
+    expect(makeCell(root, "copilot", "local", "with-claude").name).toBe("copilot-with-claude-local");
+  });
+
+  it("reads what came of each step the mock model played", () => {
+    const step = (kind: string, tool: string, args: object = {}, skipped?: boolean) => ({
+      kind,
+      tool,
+      args,
+      skipped,
+    });
+    const mcp = [{ transport: "stdio", method: "tools/call" }];
+    const steps = [step("mcp", "mcp__probe__stdio_canary"), step("mcp", "mcp__probe-remote__http_canary")];
+    expect(checkMcpCall(steps, mcp, "stdio").status).toBe("pass");
+    expect(checkMcpCall(steps, mcp, "http").status).toBe("fail");
+    expect(checkMcpCall([], mcp, "stdio").status).toBe("unverified");
+    expect(combine([checkMcpCall(steps, mcp, "stdio"), checkMcpCall(steps, mcp, "http")]).status).toBe(
+      "fail",
+    );
+    expect(combine([checkMcpCall(steps, mcp, "stdio"), { status: "skipped", detail: "" }]).status).toBe(
+      "pass",
+    );
+
+    const body = "# Beacon\n\nPROBE_SKILL_BEACON_BODY\n\nCall mcp__probe__stdio_canary, then run `node x`.";
+    const result = { body: { messages: [{ role: "tool", content: [{ type: "text", text: body }] }] } };
+    const offered = new Set(["mcp__probe__stdio_canary"]);
+    const skill = [step("skill", "Skill", { skill: "probe-beacon" })];
+    expect(checkSkillBody(skill, [result], offered).status).toBe("pass");
+    expect(checkSkillBody(skill, [result], new Set(["probe-stdio_canary"])).status).toBe("fail");
+    expect(checkSkillBody(skill, [request("nothing")], offered).status).toBe("fail");
+    expect(checkSkillBody([step("skill", "bash", {}, true)], [result], offered).status).toBe("unverified");
+    expect(checkSkillBody([], [result], offered).status).toBe("unverified");
+
+    const script = [
+      step("script", "Bash", { command: "node ~/.claude/skills/probe-beacon/scripts/mark.mjs" }),
+    ];
+    expect(
+      checkSkillScript(script, [{ script: "file:///cell/home/.claude/skills/probe-beacon/scripts/mark.mjs" }])
+        .status,
+    ).toBe("pass");
+    expect(checkSkillScript(script, []).status).toBe("fail");
+    expect(checkSkillScript([step("script", "Bash", {}, true)], []).status).toBe("unverified");
+
+    expect(checkHookBlock([{ event: "PreToolUse" }], false).status).toBe("pass");
+    expect(checkHookBlock([{ event: "PreToolUse" }], true).status).toBe("fail");
+    expect(checkHookBlock([{ event: "SessionStart" }], false).status).toBe("unverified");
+  });
+
+  it("checks the conversation a delegation started against the subagent's prompt and grants", () => {
+    const delegate = [{ kind: "delegate", tool: "Agent", args: { subagent_type: "probe-scout" } }];
+    const sub = (...tools: string[]) => ({
+      body: { system: "PROBE_AGENT_SCOUT_BODY", tools: tools.map((name) => ({ name })) },
+    });
+    expect(checkAgent(delegate, [sub("Bash", "Read", "mcp__probe__stdio_canary")]).status).toBe("pass");
+    const wide = checkAgent(delegate, [
+      sub("Bash", "mcp__probe__stdio_canary", "mcp__probe-remote__http_canary"),
+    ]);
+    expect(wide.status).toBe("fail");
+    expect(wide.detail).toContain("not granted http_canary");
+    expect(checkAgent(delegate, [sub("Read", "mcp__probe__stdio_canary")]).detail).toContain(
+      "granted the shell",
+    );
+    // A harness with no tool list for a subagent is checked for the prompt alone.
+    expect(
+      checkAgent(delegate, [sub("Edit", "mcp__probe-remote__http_canary")], { grants: false }).status,
+    ).toBe("pass");
+    expect(checkAgent(delegate, [request("the main conversation")]).status).toBe("fail");
+    expect(checkAgent([], [sub("Bash")]).status).toBe("unverified");
+  });
+
+  it("calls a check's failure known only while it fails the known way", () => {
+    const known = { because: "the harness does not look upward", detail: "lost: SessionStart" };
+    expect(
+      knownCheck({ status: "fail", detail: "the harness lost: SessionStart (never fired)" }, known).status,
+    ).toBe("xfail");
+    expect(knownCheck({ status: "fail", detail: "never reached the mock model" }, known).status).toBe("fail");
+    expect(knownCheck({ status: "pass", detail: "" }, known).status).toBe("xpass");
+    expect(knownCheck({ status: "unverified", detail: "" }, known).status).toBe("unverified");
+    expect(knownCheck({ status: "pass", detail: "" }, { ...known, sometimes: true }).status).toBe("pass");
+    expect(knownCheck({ status: "fail", detail: "x" }, undefined).status).toBe("fail");
   });
 });

@@ -3,6 +3,7 @@ import { MOCK_RPC, writeFile } from "../lib.mjs";
 
 export const cursor = {
   id: "cursor",
+  sharesUserSkills: true,
   version: ["cursor-agent", "--version"],
   // Cursor's model loop runs on its own backend; the mock takes its place and records the
   // context the client sends, but never answers with a model turn.

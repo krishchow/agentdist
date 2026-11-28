@@ -1,14 +1,15 @@
-import { join } from "node:path";
 import { ALL_EVENTS, MOCK_LLM, writeFile } from "../lib.mjs";
 
 export const codex = {
   id: "codex",
   version: ["codex", "--version"],
   mock: "llm",
+  // Moves ~/.codex. Skills stay in ~/.agents/skills, which Codex reads wherever its home is.
+  relocate: (dir) => ({ env: { CODEX_HOME: dir }, from: ".codex", untouched: [".codex"] }),
   // Written before the install, so the install has to keep it: top-level keys before any table.
   setup(cell) {
     writeFile(
-      join(cell.home, ".codex", "config.toml"),
+      cell.config(".codex", "config.toml"),
       [
         "# The probe model provider, written by the e2e runner before agentdist installs.",
         'model = "probe-model"',
@@ -25,7 +26,7 @@ export const codex = {
   // A project's .codex config (agents, MCP, hooks) loads only in a trusted project.
   async consent(cell, ctx) {
     if (cell.scope !== "local") return;
-    const file = join(cell.home, ".codex", "config.toml");
+    const file = cell.config(".codex", "config.toml");
     ctx.append(file, `\n[projects."${cell.repo}"]\ntrust_level = "trusted"\n`);
     ctx.note("trusted the project in ~/.codex/config.toml", ["agent", "mcpServer", "hook"]);
   },
@@ -51,5 +52,7 @@ export const codex = {
   // A command is a skill, invoked as `$name`.
   command: (cell, name, arg) => codex.session(cell, `$${name} ${arg}`),
   listed: ["skill", "agent", "mcpServer"],
+  // The command, a skill, is named in the skills list and again as an invocable skill.
+  commandListed: 2,
   hookEvents: ALL_EVENTS,
 };

@@ -23,4 +23,11 @@ export const goose = {
   // A subagent is listed by name and description in the summon extension's part of the prompt.
   listed: ["skill", "agent", "command", "mcpServer"],
   hookEvents: ALL_EVENTS,
+  known: {
+    "local/check:subdir": {
+      because:
+        "Started in a subdirectory of the project, Goose 1.61.0 finds none of the project's skills, subagents or hooks",
+      detail: "lost: skill .*SessionEnd never fired\\)$",
+    },
+  },
 };

@@ -70,16 +70,25 @@ const SHELL_TOOL_NAMES = ["Bash", "bash", "shell", "Shell", "Execute", "run_shel
  * every harness starts with no config of its own except what its adapter's setup writes. The
  * repository is named after the cell, so nothing that identifies a window or project by its
  * directory name can confuse two cells.
+ *
+ * A variant changes what is installed or where: `with-<id>` installs another harness alongside,
+ * and `relocated` moves the harness's config directory out of the home with its own variable.
+ * `relocation` is what the adapter's `relocate(dir)` returned: `{ env, from, untouched }`, where
+ * `from` is the path under the home that `dir` takes the place of ("" for the home itself).
  */
-export function makeCell(root, harness, scope) {
-  const dir = join(root, `${harness}-${scope}`);
+export function makeCell(root, harness, scope, variant = "solo", relocate) {
+  const name = `${harness}${variant === "solo" ? "" : `-${variant}`}-${scope}`;
+  const dir = join(root, name);
   rmSync(dir, { recursive: true, force: true });
   const home = join(dir, "home");
-  const repo = join(dir, `${harness}-${scope}-repo`);
+  const repo = join(dir, `${name}-repo`);
   mkdirSync(home, { recursive: true });
   mkdirSync(repo, { recursive: true });
   spawnSync("git", ["init", "-q", repo]);
   writeFileSync(join(repo, "README.md"), "# probe repository\n");
+  const moved = variant === "relocated" ? join(dir, "moved") : undefined;
+  const relocation = moved ? relocate(moved) : undefined;
+  if (moved) mkdirSync(moved, { recursive: true });
   const env = {
     ...baseEnv(),
     // HOME alone, as on a typical machine: some harnesses look elsewhere when XDG_* is set.
@@ -92,8 +101,18 @@ export function makeCell(root, harness, scope) {
     CI: "1",
     NO_COLOR: "1",
     TERM: "dumb",
+    ...(relocation?.env ?? {}),
   };
-  return { harness, scope, dir, home, repo, env };
+  /** Where the harness keeps a file that is under the home by default: `config(".codex", "config.toml")`. */
+  const config = (...parts) => {
+    const path = join(...parts);
+    if (!relocation) return join(home, path);
+    const { from } = relocation;
+    if (from === "") return join(moved, path);
+    if (path === from || path.startsWith(`${from}/`)) return join(moved, path.slice(from.length));
+    return join(home, path);
+  };
+  return { harness, scope, variant, name, dir, home, repo, moved, relocation, env, config };
 }
 
 /** The container's environment without anything that could reach a real model or account. */
@@ -167,7 +186,7 @@ export function run(cmd, args, { cwd, env, timeoutMs = 60_000, input } = {}) {
 // ---------------------------------------------------------------------------------------------
 // What the probe servers recorded
 
-const LOGS = ["llm", "mcp", "hooks", "skill"];
+const LOGS = ["llm", "mcp", "hooks", "skill", "steps"];
 
 /**
  * Where each log ends now, so a phase reads only what was written while it ran. A mark is the end
@@ -219,6 +238,8 @@ export function ownRecords(logs, cell) {
     ...logs,
     hooks: logs.hooks.filter((h) => inside(h.cwd)),
     mcp: logs.mcp.filter((r) => r.home === undefined || r.home === cell.home),
+    // A skill's script says where it ran from, which is somewhere this cell installed it.
+    skill: logs.skill.filter((r) => typeof r.script === "string" && r.script.includes(cell.dir)),
   };
 }
 
@@ -410,6 +431,29 @@ export function scanHooks(evidence, hooks, nodes, { events = Object.values(HOOK_
 }
 
 /**
+ * No hook event may fire more often in one session than the harness fires it on its own: once,
+ * unless the adapter says otherwise. More means the hook is registered twice, which is what
+ * happens when a harness also reads the files of another harness installed next to it.
+ *
+ * @param {any[]} hooks the hook records of one session
+ * @param {Record<string, number>} [repeats] event → how often the harness fires it by itself
+ */
+export function checkHooksOnce(hooks, repeats = {}) {
+  if (!hooks.length) return { status: "unverified", detail: "no hook fired in the session" };
+  const counts = {};
+  for (const h of hooks) counts[h.event] = (counts[h.event] ?? 0) + 1;
+  const over = Object.entries(counts).filter(([event, n]) => n > (repeats[event] ?? 1));
+  return over.length
+    ? {
+        status: "fail",
+        detail: over
+          .map(([event, n]) => `${event} fired ${n} times, expected ${repeats[event] ?? 1}`)
+          .join("; "),
+      }
+    : { status: "pass", detail: "no event fired more often than the harness fires it alone" };
+}
+
+/**
  * The verdict for one artifact in one cell.
  *   skipped     agentdist said the harness cannot take it, so there is nothing to check
  *   pass        a check saw it, and no check contradicted it
@@ -546,4 +590,162 @@ export function checkToolRef(skillText, offered) {
         ok: false,
         detail: `the skill says ${ref}, but the model was offered ${[...offered].filter((n) => /canary|listed/.test(n)).join(", ")}`,
       };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Using what was loaded: the mock model plays a script of tool calls (see servers/mock-llm.mjs),
+// and these read what came of each step.
+
+const SHELL_RE = new RegExp(`(^|_)(${SHELL_TOOL_NAMES.join("|")}|execute_command|local_shell|terminal)$`);
+
+/** Every string anywhere in a value. */
+function strings(value, out = []) {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) strings(v, out);
+  else if (value && typeof value === "object") for (const v of Object.values(value)) strings(v, out);
+  return out;
+}
+
+const played = (steps, kind, tool) =>
+  steps.find((s) => s.kind === kind && (tool === undefined || s.tool.endsWith(tool)));
+const said = (step) => `${step.tool}(${JSON.stringify(step.args)})`;
+
+/** Several results as one: any failure fails it, and it passes only if something passed. */
+export function combine(results) {
+  const real = results.filter(Boolean);
+  const status = real.some((r) => r.status === "fail")
+    ? "fail"
+    : real.some((r) => r.status === "pass")
+      ? "pass"
+      : real.some((r) => r.status === "unverified")
+        ? "unverified"
+        : "skipped";
+  return { status, detail: real.map((r) => r.detail).join("; ") };
+}
+
+/** The model called an MCP server's tool: did the call reach the server? */
+export function checkMcpCall(steps, mcp, transport) {
+  const step = played(steps, "mcp", `${transport}_canary`);
+  if (!step) return { status: "unverified", detail: `no ${transport}_canary tool was offered to call` };
+  const reached = mcp.some((r) => r.transport === transport && r.method === "tools/call");
+  return reached
+    ? { status: "pass", detail: `${step.tool} reached the ${transport} server` }
+    : {
+        status: "fail",
+        detail: `the model called ${step.tool} and the ${transport} server got no tools/call`,
+      };
+}
+
+/**
+ * The model loaded the skill: did its body come back, and does the body name the MCP tool the way
+ * the harness offers it? This is the copy the harness chose, which matters when it can read more
+ * than one.
+ */
+export function checkSkillBody(steps, llm, offered) {
+  const step = played(steps, "skill");
+  if (!step) return { status: "unverified", detail: "nothing was offered to load a skill with" };
+  if (step.skipped) return { status: "unverified", detail: "no request named a SKILL.md to read" };
+  const body = llm
+    .flatMap((r) => strings(r.body))
+    .find((text) => text.includes(CANARIES["skill:beacon"].body));
+  if (!body)
+    return { status: "fail", detail: `the model called ${said(step)} and the skill's body never reached it` };
+  if (![...offered].some((n) => /stdio_(canary|listed)/.test(n)))
+    return { status: "pass", detail: `${step.tool} returned the skill's body` };
+  const ref = checkToolRef(body, offered);
+  return {
+    status: ref.ok ? "pass" : "fail",
+    detail: `${step.tool} returned the skill's body; ${ref.detail}`,
+  };
+}
+
+/** The model ran the script the skill's body names: did it run, from inside this cell? */
+export function checkSkillScript(steps, skill) {
+  const step = played(steps, "script");
+  if (!step) return { status: "unverified", detail: "no shell tool was offered to run the script with" };
+  if (step.skipped) return { status: "unverified", detail: "no request named the skill's script" };
+  const command = Object.values(step.args)
+    .flat()
+    .find((a) => String(a).includes("mark.mjs"));
+  return skill.length
+    ? { status: "pass", detail: `\`${command}\` ran ${skill[0].script}` }
+    : { status: "fail", detail: `the model ran \`${command}\` and the script did not run` };
+}
+
+/**
+ * The model handed a task to the subagent: did a conversation start with the subagent's prompt,
+ * and, where the harness can express a tool list, with the tools it grants and no others of the
+ * probe's? The probe's subagent is granted the shell and the stdio server's tool, not the HTTP one.
+ */
+export function checkAgent(steps, llm, { grants = true } = {}) {
+  const step = played(steps, "delegate");
+  if (!step) return { status: "unverified", detail: "no tool was offered to delegate with" };
+  const own = llm.filter((r) => JSON.stringify(r.body).includes(CANARIES["agent:scout"].body));
+  if (!own.length)
+    return {
+      status: "fail",
+      detail: `the model called ${said(step)} and no request carried the subagent's prompt`,
+    };
+  const names = [...toolNames(own)];
+  if (!grants || !names.length)
+    return { status: "pass", detail: `${step.tool} started the subagent with its prompt` };
+  const problems = [
+    names.some((n) => /stdio_canary/.test(n))
+      ? ""
+      : "it is granted probe.stdio_canary and was not offered it",
+    names.some((n) => /http_canary/.test(n)) ? "it is not granted http_canary and was offered it" : "",
+    names.some((n) => SHELL_RE.test(n)) ? "" : "it is granted the shell and was not offered it",
+  ].filter(Boolean);
+  return problems.length
+    ? {
+        status: "fail",
+        detail: `${step.tool} started the subagent, but ${problems.join("; ")} (${names.join(", ")})`,
+      }
+    : { status: "pass", detail: `${step.tool} started the subagent with its prompt and the tools it grants` };
+}
+
+/**
+ * A command must be the harness's once. Listed twice in the session's requests, or expanded twice
+ * when invoked, means the harness has it from two places: its own command, and a skill of the
+ * same name in a directory it also reads.
+ *
+ * @param {any[]} session the first session's model requests
+ * @param {any[]} invoked the model requests of the session that invoked the command
+ * @param {number} [listed] how often the harness names a command in one request by itself
+ */
+export function checkCommandOnce(session, invoked, listed = 1) {
+  const most = (llm, canary) =>
+    Math.max(0, ...llm.map((r) => JSON.stringify(r.body).split(canary).length - 1));
+  const named = most(session, CANARIES["command:signal"].listed);
+  const expanded = most(invoked, CANARIES["command:signal"].body);
+  if (named > listed)
+    return { status: "fail", detail: `a request named the command ${named} times, expected ${listed}` };
+  if (expanded > 1) return { status: "fail", detail: `invoking the command sent its body ${expanded} times` };
+  if (expanded === 0 && named === 0)
+    return { status: "fail", detail: "the command was neither named to the model nor expanded when invoked" };
+  return { status: "pass", detail: "the command was named and expanded no more than once" };
+}
+
+/** A PreToolUse hook exited 2: the shell call it was asked about must not have run. */
+export function checkHookBlock(hooks, ran) {
+  if (!hooks.some((h) => h.event === "PreToolUse"))
+    return { status: "unverified", detail: "PreToolUse did not fire in the blocking session" };
+  return ran
+    ? { status: "fail", detail: "PreToolUse exited 2 and the shell command ran all the same" }
+    : { status: "pass", detail: "PreToolUse exited 2 and the shell command did not run" };
+}
+
+/**
+ * A check's result against what the adapter records as known for it: a failure every detail of
+ * which matches is an xfail, and a known entry that no longer fails is stale, unless it is marked
+ * `sometimes`, for a harness that does one thing or the other from run to run.
+ */
+export function knownCheck(result, known) {
+  if (!known || result.status === "skipped" || result.status === "unverified") return result;
+  if (result.status === "fail")
+    return new RegExp(known.detail).test(result.detail)
+      ? { ...result, status: "xfail", known: known.because }
+      : result;
+  // What a harness does at random passes some of the time, and that is not a stale entry.
+  return known.sometimes ? result : { ...result, status: "xpass", known: known.because };
 }

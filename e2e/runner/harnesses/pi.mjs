@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { MOCK_LLM, writeFile } from "../lib.mjs";
 
 const flags = ["--no-session", "--offline", "--provider", "probe", "--model", "probe-model"];
@@ -7,9 +6,10 @@ export const pi = {
   id: "pi",
   version: ["pi", "--version"],
   mock: "llm",
+  relocate: (dir) => ({ env: { PI_CODING_AGENT_DIR: dir }, from: ".pi/agent", untouched: [".pi"] }),
   setup(cell) {
     writeFile(
-      join(cell.home, ".pi", "agent", "models.json"),
+      cell.config(".pi", "agent", "models.json"),
       JSON.stringify({
         providers: {
           probe: {
@@ -25,7 +25,7 @@ export const pi = {
   // Every project resource, skills included, loads only in a trusted project.
   async consent(cell, ctx) {
     if (cell.scope !== "local") return;
-    writeFile(join(cell.home, ".pi", "agent", "trust.json"), JSON.stringify({ [cell.repo]: true }));
+    writeFile(cell.config(".pi", "agent", "trust.json"), JSON.stringify({ [cell.repo]: true }));
     ctx.note("trusted the project in ~/.pi/agent/trust.json");
   },
   async introspect(_cell, ctx) {
@@ -54,4 +54,11 @@ export const pi = {
   mcpHandshake: "initialize",
   toolCall: false,
   hookEvents: [],
+  known: {
+    "local/check:subdir": {
+      because:
+        "Started in a subdirectory of a trusted project, pi 1.6.1 does not start the project's MCP servers, and in some runs does not list its skills",
+      detail: "lost: .*mcp stdio \\(never started\\); mcp http \\(never connected\\)$",
+    },
+  },
 };

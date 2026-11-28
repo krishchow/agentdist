@@ -15,7 +15,8 @@ IMAGE=${E2E_IMAGE:-agentdist-e2e}
 
 pnpm exec tsup >/dev/null
 "$DOCKER" build ${E2E_REBUILD:+--no-cache} -t "$IMAGE" -f e2e/Dockerfile e2e
-rm -rf e2e/results && mkdir -p e2e/results
+# Emptied, not replaced: a directory made a moment ago can reach the container as one that is not there.
+mkdir -p e2e/results && find e2e/results -mindepth 1 -delete
 "$DOCKER" run --rm --init \
   --network "${E2E_NETWORK:-none}" \
   -v "$PWD:/src:ro" \

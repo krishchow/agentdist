@@ -4,6 +4,7 @@ export const cline = {
   id: "cline",
   version: ["cline", "--version"],
   mock: "llm",
+  relocate: (dir) => ({ env: { CLINE_DIR: dir }, from: ".cline", untouched: [".cline"] }),
   async setup(_cell, ctx) {
     await ctx.run([
       "cline",
