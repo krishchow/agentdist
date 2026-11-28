@@ -12,11 +12,11 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
-import type { Env } from "../harness/define";
-import { displayPath } from "../ops/plan";
-import type { ConfigFormat, Diagnostic, Plan } from "../ops/types";
-import type { Scope } from "../schema/manifest";
+import { dirname, join, sep } from "node:path";
+import type { Env } from "../harness/define.js";
+import { displayPath } from "../ops/plan.js";
+import type { ConfigFormat, Diagnostic, Plan } from "../ops/types.js";
+import type { Scope } from "../schema/manifest.js";
 import {
   arrayAt,
   ConfigError,
@@ -25,7 +25,7 @@ import {
   editorFor,
   missingFrom,
   pruneEmpty,
-} from "./config";
+} from "./config.js";
 import {
   fromLedgerPath,
   hashBytes,
@@ -99,7 +99,13 @@ class Transaction {
     if (this.dryRun) return;
     this.remember(path);
     rmSync(path, { force: true });
-    for (let dir = dirname(path); dir.startsWith(pruneUpTo) && dir !== pruneUpTo; dir = dirname(dir)) {
+    // A harness's directory may lie outside the scope's root, moved there by its own variable:
+    // the directories emptied there go too, short of any that the root itself is inside.
+    const within = (dir: string) =>
+      path.startsWith(`${pruneUpTo}${sep}`)
+        ? dir.startsWith(pruneUpTo) && dir !== pruneUpTo
+        : dir !== dirname(dir) && !`${pruneUpTo}${sep}`.startsWith(`${dir}${sep}`);
+    for (let dir = dirname(path); within(dir); dir = dirname(dir)) {
       if (!existsSync(dir) || readdirSync(dir).length > 0) break;
       rmdirSync(dir);
     }

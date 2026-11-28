@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Env } from "../src/harness/define.js";
+import { type Env, hasOwnCommands } from "../src/harness/define.js";
 import { HARNESSES } from "../src/harnesses/index.js";
 import { NODE_KINDS } from "../src/ir/nodes.js";
 import { displayPath, planInstall } from "../src/ops/plan.js";
 import { SCOPES, type Scope } from "../src/schema/manifest.js";
+import { SHARED_COMMAND_NOTE, USER_SKILL_READERS } from "../src/surfaces/commands.js";
 import { demo } from "./helpers.js";
 
 // A fixed, fictional machine, so the golden files do not depend on where the tests run.
@@ -164,6 +165,75 @@ describe("harnesses installed together", () => {
       const { files, warnings } = shipped([...ids], "local");
       expect(files, ids.join(",")).toContain(`.agents/skills/demo-ship/SKILL.md [${writers}]`);
       expect(warnings, ids.join(",")).toEqual([]);
+    }
+  });
+
+  it("leaves a project command out for a harness that has it from the user's shared skills", () => {
+    const user = planInstall(
+      demo(),
+      HARNESSES.filter((h) => h.id === "codex"),
+      "user",
+      env,
+    );
+    const atUserScope = user.files.map((f) => ({ path: f.path, node: f.claims[0]?.node }));
+    const ids = ["cursor", "kilo", "claude", "cline", "copilot", "pi"];
+    const plan = planInstall(
+      demo(),
+      HARNESSES.filter((h) => ids.includes(h.id)),
+      "local",
+      env,
+      atUserScope,
+    );
+    const about = (level: string) =>
+      plan.diagnostics.filter((d) => d.level === level && d.node === "command:ship").map((d) => d.harness);
+    // Cursor and Kilo read ~/.agents/skills. Claude Code does not, Cline does only in a project,
+    // Copilot's command is a skill in a directory of its own, and pi runs a skill as /skill:name,
+    // so the user's skill is not its /demo-ship.
+    expect(about("info")).toEqual(["cursor", "kilo"]);
+    expect(
+      plan.diagnostics.find((d) => d.level === "warn" && d.harness === "cursor" && d.node === "command:ship")
+        ?.message,
+    ).toBe(
+      "command ship is not installed for Cursor in this project: Cursor reads ~/.agents/skills too, where this package's user install has the command as a skill, and would show it twice",
+    );
+    const commands = plan.files
+      .map((f) => displayPath(f.path, "local", env))
+      .filter((p) => /demo-ship[./]/.test(p));
+    expect(commands.sort()).toEqual([
+      ".claude/commands/demo-ship.md",
+      ".cline/workflows/demo-ship.md",
+      ".github/skills/demo-ship/SKILL.md",
+      ".pi/prompts/demo-ship.md",
+    ]);
+    // With nothing of the package at user scope, or at user scope itself, every command is installed.
+    const alone = planInstall(
+      demo(),
+      HARNESSES.filter((h) => ids.includes(h.id)),
+      "local",
+      env,
+    );
+    expect(alone.diagnostics.filter((d) => d.node === "command:ship" && d.level === "info")).toEqual([]);
+  });
+
+  it("names every harness that reads the user's shared skills and has commands of its own", () => {
+    const readers = HARNESSES.filter(
+      (h) =>
+        hasOwnCommands(h) &&
+        !h.skillsApart &&
+        h.kinds.skill.shared?.user?.({ env, configRoot: "/unused" }) === "/home/u/.agents/skills",
+    ).map((h) => h.label);
+    expect(readers).toEqual(USER_SKILL_READERS);
+    for (const id of ["codex", "amp", "zed", "goose"]) {
+      const plan = planInstall(
+        demo(),
+        HARNESSES.filter((h) => h.id === id),
+        "user",
+        env,
+      );
+      expect(
+        plan.diagnostics.some((d) => d.level === "next" && d.message === SHARED_COMMAND_NOTE.text),
+        id,
+      ).toBe(true);
     }
   });
 

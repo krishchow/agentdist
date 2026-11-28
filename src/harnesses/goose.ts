@@ -1,11 +1,11 @@
-import { defineHarness } from "../harness/define";
-import { dialect, noToolGrants, proseSkillRef, proseToolRef } from "../harness/dialect";
-import { configRootExists, inConfig, inHome, inProject, xdgConfig } from "../harness/locations";
-import { markdownAgents } from "../surfaces/agents";
-import { commandsAsSkills } from "../surfaces/commands";
-import { anchored, claudeStyleHook, hooksDir } from "../surfaces/hooks";
-import { compactEntry, headerEnv, mcpConfig } from "../surfaces/mcp";
-import { sharedSkills } from "../surfaces/shared";
+import { defineHarness } from "../harness/define.js";
+import { dialect, noToolGrants, proseSkillRef, proseToolRef } from "../harness/dialect.js";
+import { configRootExists, inConfig, inHome, inProject, xdgConfig } from "../harness/locations.js";
+import { markdownAgents } from "../surfaces/agents.js";
+import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
+import { anchored, claudeStyleHook, hooksDir } from "../surfaces/hooks.js";
+import { compactEntry, headerEnv, mcpConfig } from "../surfaces/mcp.js";
+import { sharedSkills } from "../surfaces/shared.js";
 
 const home = xdgConfig("goose");
 
@@ -84,6 +84,7 @@ export const goose = defineHarness({
     }),
   },
   notes: [
+    SHARED_COMMAND_NOTE,
     {
       kinds: ["agent"],
       scope: "user",

@@ -87,9 +87,19 @@ only rewriting of content the engine does.
   in the plan already writes one of them, the op is dropped and that file is claimed instead.
   Cursor reads both `.agents/skills` and `.claude/skills`; installed alongside Claude Code it uses
   Claude Code's copy rather than listing every skill twice.
-- A hook registration works the same way: Cursor and Devin also run Claude Code's hooks, so with
-  Claude Code in the plan they claim its registration instead of adding one that would fire twice.
+- A hook registration works the same way: Devin also runs Claude Code's hooks, and Copilot a
+  project's, so with Claude Code in the plan they claim its registration instead of adding one
+  that would fire twice. Cursor runs Claude Code's hooks too, but not every file of them, so it
+  always gets its own, spelled the way Claude Code's is: Cursor drops a hook of Claude Code's
+  whose command is one of its own.
+- A project plan is made knowing what the package's user install owns. A harness with commands of
+  its own goes without a command the user install already has as a skill in a directory that
+  harness reads, since it would show both.
 - If two harnesses want different content at one path, the first wins and the user is told.
+
+Removing a package for one harness and not another plans the ones that stay again, the same way,
+when the package is at hand: a harness that claimed a removed one's file gets its own. With the
+ledger alone, such a file is kept where it is and the result says so.
 
 ## The executor
 

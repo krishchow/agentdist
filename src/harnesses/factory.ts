@@ -1,13 +1,13 @@
 import { isAbsolute, join } from "node:path";
-import { defineHarness, type Env } from "../harness/define";
-import { dialect, proseToolRef } from "../harness/dialect";
-import { configRootExists, inConfig } from "../harness/locations";
-import { HOOK_EVENTS } from "../schema/manifest";
-import { markdownAgents } from "../surfaces/agents";
-import { markdownCommands } from "../surfaces/commands";
-import { claudeStyleHook, hooksConfig } from "../surfaces/hooks";
-import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp";
-import { sharedSkills } from "../surfaces/shared";
+import { defineHarness, type Env } from "../harness/define.js";
+import { dialect, proseToolRef } from "../harness/dialect.js";
+import { configRootExists, inConfig } from "../harness/locations.js";
+import { HOOK_EVENTS } from "../schema/manifest.js";
+import { markdownAgents } from "../surfaces/agents.js";
+import { markdownCommands } from "../surfaces/commands.js";
+import { claudeStyleHook, hooksConfig } from "../surfaces/hooks.js";
+import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp.js";
+import { sharedSkills } from "../surfaces/shared.js";
 
 // FACTORY_HOME_OVERRIDE replaces the home directory for Factory: .factory and .agents/skills.
 const home = (env: Env) => {

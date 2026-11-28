@@ -1,9 +1,9 @@
-import { defineHarness, unsupported } from "../harness/define";
-import { dialect } from "../harness/dialect";
-import { configRootExists, inConfig, xdgConfig } from "../harness/locations";
-import { commandsAsSkills } from "../surfaces/commands";
-import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp";
-import { sharedSkills } from "../surfaces/shared";
+import { defineHarness, unsupported } from "../harness/define.js";
+import { dialect } from "../harness/dialect.js";
+import { configRootExists, inConfig, xdgConfig } from "../harness/locations.js";
+import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
+import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp.js";
+import { sharedSkills } from "../surfaces/shared.js";
 
 const home = xdgConfig("zed");
 
@@ -30,6 +30,7 @@ export const zed = defineHarness({
     }),
     hook: unsupported("Zed has no lifecycle hooks"),
   },
+  notes: [SHARED_COMMAND_NOTE],
   sources: [
     "https://github.com/zed-industries/zed/blob/main/docs/src/ai/mcp.md",
     "https://github.com/zed-industries/zed/blob/main/docs/src/ai/skills.md",

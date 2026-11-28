@@ -15,6 +15,7 @@ export const pi = defineHarness({
   configRoot: { user: home, local: ".pi" },
   detect: configRootExists(home),
   dialect: dialect({ skillRef: (name) => `/skill:${name}` }),
+  skillsApart: true,
   kinds: {
     skill: sharedSkills(),
     agent: unsupported("pi has no subagent definitions"),

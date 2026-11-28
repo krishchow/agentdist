@@ -1,23 +1,28 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { install, missingEnv, status, uninstall } from "../src/api";
-import { defineHarness, unsupported } from "../src/harness/define";
-import { dialect } from "../src/harness/dialect";
-import { dotHome, inConfig, inHome, inProject } from "../src/harness/locations";
-import { claude } from "../src/harnesses/claude";
-import { codex } from "../src/harnesses/codex";
-import { copilot } from "../src/harnesses/copilot";
-import { cursor } from "../src/harnesses/cursor";
-import { devin } from "../src/harnesses/devin";
-import { factory } from "../src/harnesses/factory";
-import { gemini } from "../src/harnesses/gemini";
-import { zed } from "../src/harnesses/zed";
-import type { Package } from "../src/ir/nodes";
-import { markdownAgents } from "../src/surfaces/agents";
-import { httpEntry, mcpConfig, stdioEntry } from "../src/surfaces/mcp";
-import { skillsDir } from "../src/surfaces/skills";
-import { demo, read, sandbox } from "./helpers";
+import { install, missingEnv, status, uninstall } from "../src/api.js";
+import { defineHarness, unsupported } from "../src/harness/define.js";
+import { dialect } from "../src/harness/dialect.js";
+import { dotHome, inConfig, inHome, inProject } from "../src/harness/locations.js";
+import { claude } from "../src/harnesses/claude.js";
+import { cline } from "../src/harnesses/cline.js";
+import { codex } from "../src/harnesses/codex.js";
+import { copilot } from "../src/harnesses/copilot.js";
+import { cursor } from "../src/harnesses/cursor.js";
+import { devin } from "../src/harnesses/devin.js";
+import { factory } from "../src/harnesses/factory.js";
+import { gemini } from "../src/harnesses/gemini.js";
+import { kilo } from "../src/harnesses/kilo.js";
+import { opencode } from "../src/harnesses/opencode.js";
+import { pi } from "../src/harnesses/pi.js";
+import { qwen } from "../src/harnesses/qwen.js";
+import { zed } from "../src/harnesses/zed.js";
+import type { Package } from "../src/ir/nodes.js";
+import { markdownAgents } from "../src/surfaces/agents.js";
+import { httpEntry, mcpConfig, stdioEntry } from "../src/surfaces/mcp.js";
+import { skillsDir } from "../src/surfaces/skills.js";
+import { demo, read, sandbox } from "./helpers.js";
 
 const types = (result: { actions: Array<{ type: string }> }) =>
   [...new Set(result.actions.map((a) => a.type))].sort();
@@ -112,6 +117,26 @@ describe("install into Claude Code", () => {
     }
     expect(existsSync(join(env.home, "factory-home/.factory/mcp.json"))).toBe(true);
     expect(existsSync(join(env.home, "gemini-home/.gemini/settings.json"))).toBe(true);
+  });
+
+  it.each([
+    [codex, "CODEX_HOME", ".codex"],
+    [copilot, "COPILOT_HOME", ".copilot"],
+    [qwen, "QWEN_HOME", ".qwen"],
+    [opencode, "OPENCODE_CONFIG_DIR", ".config/opencode"],
+    [kilo, "KILO_CONFIG_DIR", ".config/kilo"],
+    [cline, "CLINE_DIR", ".cline"],
+    [pi, "PI_CODING_AGENT_DIR", ".pi"],
+  ] as const)("writes %s's own directory where %s says, and nothing where it was", (harness, name, dir) => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    const moved = join(dirname(env.home), "moved");
+    env.vars[name] = moved;
+    const result = install({ pkg: demo(), harnesses: [harness], scope: "user", env });
+    expect(result.applied).toBe(true);
+    expect(existsSync(moved)).toBe(true);
+    expect(existsSync(join(env.home, dir))).toBe(false);
+    uninstall({ pkgName: "demo", scope: "user", env });
+    expect(existsSync(moved)).toBe(false);
   });
 
   it("installs a file with no references byte for byte, apart from its name", () => {
@@ -363,10 +388,13 @@ describe("hooks", () => {
     const item = status("demo", env).local?.items.find((i) => i.keyPath.join(".") === "hooks.PreToolUse");
     expect(item?.harnesses).toEqual(["claude", "copilot"]);
 
-    // Without Claude Code, Copilot's hook stays where Copilot reads it, and its script with it.
-    uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"] });
+    // Without the package, removing Claude Code keeps the registration Copilot still uses, and
+    // says that it did.
+    const kept = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"] });
     expect(read(settings)).toContain("guard.mjs");
     expect(existsSync(join(env.projectRoot, ".agentdist/demo/hooks/guard.mjs"))).toBe(true);
+    expect(kept.diagnostics.map((d) => `${d.level} ${d.harness}`)).toEqual(["warn claude", "next copilot"]);
+    expect(kept.diagnostics[0]!.message).toContain(".claude/settings.json");
     // The next install gives Copilot a file of its own and takes the registration back out.
     install({ pkg: demo(), harnesses: [copilot], scope: "local", env });
     expect(existsSync(hookFile)).toBe(true);
@@ -374,6 +402,72 @@ describe("hooks", () => {
 
     uninstall({ pkgName: "demo", scope: "local", env });
     expect(existsSync(join(env.projectRoot, ".github"))).toBe(false);
+  });
+
+  it("plans the harnesses that stay again when one is removed and the package is at hand", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    const pkg = demo();
+    const settings = join(env.projectRoot, ".claude/settings.json");
+    install({ pkg, harnesses: [claude, copilot, cursor], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".github/hooks"))).toBe(false);
+    expect(existsSync(join(env.projectRoot, ".agents/skills"))).toBe(false);
+
+    const dry = uninstall({
+      pkgName: "demo",
+      scope: "local",
+      env,
+      harnessIds: ["claude"],
+      pkg,
+      dryRun: true,
+    });
+    expect(dry.actions.some((a) => a.type === "create" && a.target.includes(".github/hooks"))).toBe(true);
+    expect(existsSync(settings)).toBe(true);
+
+    // Copilot gets the hook file it left to Claude Code, Cursor the skills it read from
+    // .claude/skills, and nothing of Claude Code's is left for Claude Code to run.
+    const result = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"], pkg });
+    expect(result.applied).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(existsSync(join(env.projectRoot, ".github/hooks/demo-guard.json"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".agents/skills/demo-setup/SKILL.md"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".claude"))).toBe(false);
+    expect(status("demo", env).local?.harnesses).toEqual(["copilot", "cursor"]);
+
+    // The same as installing for those two in the first place.
+    const fresh = sandbox({ DEMO_API_TOKEN: "t" });
+    install({ pkg, harnesses: [copilot, cursor], scope: "local", env: fresh });
+    const ledgerOf = (e: typeof env) => {
+      const { installedAt: _, ...rest } = status("demo", e).local!;
+      return rest;
+    };
+    expect(ledgerOf(env)).toEqual(ledgerOf(fresh));
+
+    uninstall({ pkgName: "demo", scope: "local", env, pkg });
+    expect(readdirSync(env.projectRoot)).toEqual([]);
+  });
+
+  it("plans a project install knowing what the user install put in the shared skills", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    install({ pkg: demo(), harnesses: [codex], scope: "user", env });
+    expect(existsSync(join(env.home, ".agents/skills/demo-ship/SKILL.md"))).toBe(true);
+    const result = install({ pkg: demo(), harnesses: [cursor, claude], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".cursor/commands/demo-ship.md"))).toBe(false);
+    expect(existsSync(join(env.projectRoot, ".claude/commands/demo-ship.md"))).toBe(true);
+    expect(result.diagnostics.filter((d) => d.node === "command:ship" && d.level === "info")).toHaveLength(1);
+
+    // Once the user install is gone, the next project install gives Cursor its own command.
+    uninstall({ pkgName: "demo", scope: "user", env });
+    install({ pkg: demo(), harnesses: [cursor], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".cursor/commands/demo-ship.md"))).toBe(true);
+  });
+
+  it("removes with the ledger alone when the package at hand is another version", () => {
+    const env = sandbox();
+    install({ pkg: demo(), harnesses: [claude, copilot], scope: "local", env });
+    const newer = { ...demo(), version: "9.9.9" };
+    const result = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"], pkg: newer });
+    expect(read(env.projectRoot, ".claude/settings.json")).toContain("guard.mjs");
+    expect(result.diagnostics[0]!.message).toContain("this is 9.9.9");
   });
 
   it("gives Copilot its own user hooks, since it does not run Claude Code's", () => {

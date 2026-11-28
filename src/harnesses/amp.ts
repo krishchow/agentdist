@@ -1,10 +1,10 @@
-import { defineHarness, type LocCtx, unsupported } from "../harness/define";
-import { dialect, proseSkillRef, proseToolRef } from "../harness/dialect";
-import { configRootExists, xdgConfig } from "../harness/locations";
-import { commandsAsSkills } from "../surfaces/commands";
-import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp";
-import { sharedSkills } from "../surfaces/shared";
-import { jsonOrJsonc } from "./opencode";
+import { defineHarness, type LocCtx, unsupported } from "../harness/define.js";
+import { dialect, proseSkillRef, proseToolRef } from "../harness/dialect.js";
+import { configRootExists, xdgConfig } from "../harness/locations.js";
+import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
+import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp.js";
+import { sharedSkills } from "../surfaces/shared.js";
+import { jsonOrJsonc } from "./opencode.js";
 
 const home = xdgConfig("amp");
 
@@ -33,6 +33,7 @@ export const amp = defineHarness({
     hook: unsupported("Amp hooks are code plugins, not commands"),
   },
   notes: [
+    SHARED_COMMAND_NOTE,
     {
       kinds: ["mcpServer"],
       scope: "local",

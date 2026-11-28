@@ -4,7 +4,7 @@
  * backs up and rolls back.
  */
 
-import type { NodeKind } from "../ir/nodes";
+import type { NodeKind } from "../ir/nodes.js";
 
 export type ConfigFormat = "json" | "jsonc" | "toml" | "yaml";
 

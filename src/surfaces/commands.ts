@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { stringify as stringifyToml } from "smol-toml";
-import { type Handler, hasOwnCommands, type PlanCtx, type ScopedLoc } from "../harness/define";
-import { renderDoc } from "../ir/markdown";
-import type { CommandNode, SkillNode } from "../ir/nodes";
-import { configRootOf } from "../ops/plan";
-import { frontmatter, mapBody, pipe, resolveRefs } from "../transforms/doc";
+import { type Handler, hasOwnCommands, type Note, type PlanCtx, type ScopedLoc } from "../harness/define.js";
+import { renderDoc } from "../ir/markdown.js";
+import type { CommandNode, SkillNode } from "../ir/nodes.js";
+import { configRootOf } from "../ops/plan.js";
+import { frontmatter, mapBody, pipe, resolveRefs } from "../transforms/doc.js";
 
 /** The canonical placeholder for everything the user typed after the command. */
 export const ARGUMENTS = "$ARGUMENTS";
@@ -105,6 +105,30 @@ export interface CommandsAsSkillsOptions {
    */
   modelInvocable?: boolean;
 }
+
+/**
+ * The harnesses with commands of their own that read the user's shared skills directory and run
+ * a skill by the name a command has, so see a command installed there as a skill beside their own
+ * copy of it.
+ */
+export const USER_SKILL_READERS = [
+  "Cursor",
+  "Gemini CLI",
+  "OpenCode",
+  "Factory Droid",
+  "Kilo Code",
+  "Qwen Code",
+];
+
+/**
+ * For a harness whose commands are skills in the user's shared directory. A later project install
+ * for one of those harnesses leaves its own copy out; one made earlier could not know to.
+ */
+export const SHARED_COMMAND_NOTE: Note = {
+  kinds: ["command"],
+  scope: "user",
+  text: `A command is a skill in ~/.agents/skills, which ${USER_SKILL_READERS.slice(0, -1).join(", ")} and ${USER_SKILL_READERS.at(-1)} read too. In a project where this package is already installed for one of them, install it again, so the command shows there once`,
+};
 
 /**
  * The harnesses in this install that have commands of their own and read the shared skills

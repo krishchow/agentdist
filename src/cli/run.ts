@@ -265,7 +265,7 @@ export async function runCli(options: CliOptions): Promise<number> {
 
       case "uninstall":
       case "remove":
-        return await runUninstall({ args, pkg, env, interactive, out, err });
+        return await runUninstall({ args, pkg, env, interactive, out, err }, registry);
 
       default:
         err(`unknown command "${args.command}"\n\n${helpText(bin, pkg)}`);
@@ -422,7 +422,7 @@ async function runInstall(
   return 0;
 }
 
-async function runUninstall(ctx: CommandCtx): Promise<number> {
+async function runUninstall(ctx: CommandCtx, registry: HarnessDef[]): Promise<number> {
   const { args, pkg, env, interactive, out } = ctx;
   const found = status(pkg.name, env);
   const installedScopes = SCOPES.filter((s) => found[s]);
@@ -457,7 +457,7 @@ async function runUninstall(ctx: CommandCtx): Promise<number> {
     if (!ledger.harnesses.includes(id))
       throw new UsageError(`${pkg.name} is not installed for "${id}" at ${scope} scope`);
   }
-  const request = { pkgName: pkg.name, scope, env, harnessIds };
+  const request = { pkgName: pkg.name, scope, env, harnessIds, pkg, registry };
   const label = (harnessIds ?? ledger.harnesses).join(", ");
 
   if (args.dryRun) {

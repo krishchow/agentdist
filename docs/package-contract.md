@@ -166,8 +166,9 @@ with the reason, the ones it lacks.
   tool's name. A script that inspects its input must accept each harness's names.
 - OpenCode, Kilo Code, Amp and pi take hooks only as code plugins, Cline only as one script per
   event, and Zed not at all. They are reported as unsupported.
-- A harness that also runs Claude Code's hooks (Cursor, Devin) is not given a second registration
-  when Claude Code is installed alongside it, so a hook does not fire twice.
+- A harness that also runs Claude Code's hooks (Devin, and Copilot in a project) is not given a
+  second registration when Claude Code is installed alongside it, so a hook does not fire twice.
+  Cursor is given its own with the same command, which it runs once.
 
 ## References
 

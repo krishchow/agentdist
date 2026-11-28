@@ -117,6 +117,11 @@ export interface HarnessDef {
   /** Whether the harness looks installed on this machine, used only to preselect it in prompts. */
   detect(env: Env): boolean;
   dialect: Dialect;
+  /**
+   * The harness runs a skill under another name than a command (`/skill:name`, not `/name`), so a
+   * skill in a directory it reads does not stand in for its own command of that name.
+   */
+  skillsApart?: boolean;
   kinds: { [K in NodeKind]: Handler<K> };
   /**
    * How content should spell an absolute path, when the default (`~/…` or repo-relative) is wrong

@@ -1,8 +1,15 @@
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { Dialect, Env, HarnessDef, PlanCtx, Skip } from "../harness/define";
-import { installedName, type Node, type NodeKind, nodeId, type Package } from "../ir/nodes";
-import { type Ref, replaceRefs } from "../ir/refs";
-import type { Scope } from "../schema/manifest";
+import {
+  type Dialect,
+  type Env,
+  type HarnessDef,
+  hasOwnCommands,
+  type PlanCtx,
+  type Skip,
+} from "../harness/define.js";
+import { installedName, type Node, type NodeKind, nodeId, type Package } from "../ir/nodes.js";
+import { type Ref, replaceRefs } from "../ir/refs.js";
+import type { Scope } from "../schema/manifest.js";
 import {
   type Claim,
   type ConfigItemOp,
@@ -83,12 +90,45 @@ function sameContent(a: string | Uint8Array, b: string | Uint8Array): boolean {
   return Buffer.from(a).equals(Buffer.from(b));
 }
 
+/** A file the package's install at the other scope owns: its absolute path and the node it is for. */
+export interface InstalledFile {
+  path: string;
+  node?: string;
+}
+
+/**
+ * A project install of a command, for a harness with commands of its own, when the package's user
+ * install already has that command as a skill in a user directory the harness reads as well. The
+ * harness would show both. A project install cannot take the user's copy away, so it leaves its
+ * own out: the harness has the command already, as that skill.
+ */
+function alreadyAsUserSkill(
+  node: Node,
+  harness: HarnessDef,
+  scope: Scope,
+  env: Env,
+  atUserScope: InstalledFile[],
+): string | undefined {
+  if (node.kind !== "command" || scope !== "local" || !hasOwnCommands(harness)) return undefined;
+  if (harness.skillsApart) return undefined;
+  const dir = harness.kinds.skill.shared?.user?.({ env, configRoot: configRootOf(harness, "user", env) });
+  if (!dir) return undefined;
+  const there = atUserScope.some((file) => file.node === nodeId(node) && isInside(dir, file.path));
+  return there ? displayPath(dir, "user", env) : undefined;
+}
+
 /**
  * Ask every selected harness what each node becomes, then merge. Two harnesses that read the same
  * directory produce the same op, which is planned once and claimed by both; that is how
  * `.agents/skills` is written a single time however many harnesses share it.
  */
-export function planInstall(pkg: Package, harnesses: HarnessDef[], scope: Scope, env: Env): Plan {
+export function planInstall(
+  pkg: Package,
+  harnesses: HarnessDef[],
+  scope: Scope,
+  env: Env,
+  atUserScope: InstalledFile[] = [],
+): Plan {
   const files = new Map<string, PlannedFile>();
   const configs = new Map<string, PlannedConfig>();
   const diagnostics: Diagnostic[] = [];
@@ -110,7 +150,18 @@ export function planInstall(pkg: Package, harnesses: HarnessDef[], scope: Scope,
     for (const node of pkg.nodes) {
       current = node;
       const handler = harness.kinds[node.kind] as { plan(n: Node, c: PlanCtx): Op[] | Skip };
-      const result = handler.plan(node, ctx);
+      const userSkills = alreadyAsUserSkill(node, harness, scope, env, atUserScope);
+      if (userSkills) {
+        note(
+          "warn",
+          `command ${node.name} is not installed for ${harness.label} in this project: ${harness.label} reads ${userSkills} too, where this package's user install has the command as a skill, and would show it twice`,
+        );
+      }
+      const result: Op[] | Skip = userSkills
+        ? {
+            skip: `${harness.label} already has it as the skill this package's user install put in ${userSkills}`,
+          }
+        : handler.plan(node, ctx);
       if (!Array.isArray(result)) {
         note("info", `skipped: ${result.skip}`);
         continue;
