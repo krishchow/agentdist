@@ -3,6 +3,7 @@ import type { Handler, PlanCtx, ScopedLoc } from "../harness/define.js";
 import { portableDialect } from "../harness/dialect.js";
 import { renderDoc } from "../ir/markdown.js";
 import type { SkillNode } from "../ir/nodes.js";
+import { configRootOf } from "../ops/plan.js";
 import type { Op } from "../ops/types.js";
 import { pipe, resolveRefs, setFields, type Transform } from "../transforms/doc.js";
 
@@ -21,6 +22,19 @@ export interface SkillsDirOptions {
   transform?: (node: SkillNode, ctx: PlanCtx) => Transform;
 }
 
+/** The harnesses in this install, other than this one, that may load a skill from `dir` in place of their own copy. */
+function alsoLoadedBy(dir: string, ctx: PlanCtx): string[] {
+  return ctx.harnesses
+    .filter((other) => other.id !== ctx.harness.id)
+    .filter((other) =>
+      (other.loadsSkillsFrom ?? []).some(
+        (loc) =>
+          loc[ctx.scope]?.({ env: ctx.env, configRoot: configRootOf(other, ctx.scope, ctx.env) }) === dir,
+      ),
+    )
+    .map((other) => other.label);
+}
+
 /**
  * Agent Skills folders: `<dir>/<name>/SKILL.md` plus supporting files. Every harness that reads
  * skills reads this layout, so the only thing that varies is the directory.
@@ -28,9 +42,17 @@ export interface SkillsDirOptions {
 export function skillsDir(dir: ScopedLoc, options: SkillsDirOptions = {}): Handler<"skill"> {
   return {
     plan(node, harnessCtx) {
-      const ctx = options.portable ? harnessCtx.withDialect(portableDialect) : harnessCtx;
-      const base = dir[ctx.scope];
-      if (!base) return { skip: `no ${ctx.scope}-scope skills directory` };
+      const base = dir[harnessCtx.scope];
+      if (!base) return { skip: `no ${harnessCtx.scope}-scope skills directory` };
+      // A harness installed alongside may load this copy in place of its own, at random.
+      const takers = options.portable ? [] : alsoLoadedBy(base(harnessCtx), harnessCtx);
+      if (takers.length > 0) {
+        harnessCtx.warn(
+          `skills for ${harnessCtx.harness.label} name tools and skills in prose, not by ${harnessCtx.harness.label}'s own names: ${takers.join(" and ")} loads a skill from ${harnessCtx.displayPath(base(harnessCtx))} as readily as from its own directory`,
+        );
+      }
+      const ctx =
+        options.portable || takers.length > 0 ? harnessCtx.withDialect(portableDialect) : harnessCtx;
       const name = ctx.installed(node.name);
       const skillDir = join(base(ctx), name);
       const others = (options.alsoReads ?? []).flatMap((loc) => {

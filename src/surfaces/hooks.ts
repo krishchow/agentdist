@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { STATE_DIR, scopeRoot } from "../executor/ledger.js";
 import type { Handler, PlanCtx, ScopedLoc } from "../harness/define.js";
+import { reads } from "../harness/spec.js";
 import type { HookNode } from "../ir/nodes.js";
 import { renderHooksDir } from "../ir/templates.js";
 import type { ConfigFormat, FileOp, JsonValue, Op } from "../ops/types.js";
@@ -55,8 +56,6 @@ export interface HookEventsOptions {
    * tool lists use. A tool mapped to `null` cannot be matched.
    */
   tools?: Record<string, string | null>;
-  /** Something the user has to do before the harness will run an installed hook. */
-  advice?: string;
 }
 
 function toNative(node: HookNode, ctx: PlanCtx, options: HookEventsOptions): NativeHook | string {
@@ -97,6 +96,14 @@ export interface HooksConfigOptions extends HookEventsOptions {
   alsoReads?: ScopedLoc[];
 }
 
+/** The files in `alsoReads` at the scope being planned. */
+function alsoRead(alsoReads: ScopedLoc[] | undefined, ctx: PlanCtx): string[] {
+  return (alsoReads ?? []).flatMap((loc) => {
+    const other = loc[ctx.scope];
+    return other ? [other(ctx)] : [];
+  });
+}
+
 /**
  * Hooks registered as elements of a list in a config file, which is how Claude Code does it and
  * most harnesses since. The engine owns the element it adds and nothing else in the list.
@@ -108,7 +115,6 @@ export function hooksConfig(options: HooksConfigOptions): Handler<"hook"> {
       if (!file) return { skip: `no ${ctx.scope}-scope hook configuration` };
       const hook = toNative(node, ctx, options);
       if (typeof hook === "string") return { skip: hook };
-      if (options.advice) ctx.warn(options.advice);
       const path = file(ctx);
       const ops: Op[] = hookFiles(ctx).ops;
       ops.push({
@@ -118,10 +124,7 @@ export function hooksConfig(options: HooksConfigOptions): Handler<"hook"> {
         keyPath: options.keyPath(hook, ctx),
         value: options.item(hook),
         preamble: options.preamble,
-        coveredBy: (options.alsoReads ?? []).flatMap((loc) => {
-          const other = loc[ctx.scope];
-          return other ? [other(ctx)] : [];
-        }),
+        coveredBy: alsoRead(options.alsoReads, ctx),
       });
       return ops;
     },
@@ -133,6 +136,11 @@ export interface HookFilesOptions extends HookEventsOptions {
   dir: ScopedLoc;
   /** The file for one hook: its name and its JSON content. */
   file: (hook: NativeHook) => { name: string; content: JsonValue };
+  /**
+   * Other harnesses' hook files this harness also runs hooks from, per scope. A hook registered
+   * there for the same install gets no file here.
+   */
+  alsoReads?: ScopedLoc[];
 }
 
 /** Hooks as one definition file each in a directory the harness scans. */
@@ -143,11 +151,15 @@ export function hooksDir(options: HookFilesOptions): Handler<"hook"> {
       if (!dir) return { skip: `no ${ctx.scope}-scope hook directory` };
       const hook = toNative(node, ctx, options);
       if (typeof hook === "string") return { skip: hook };
-      if (options.advice) ctx.warn(options.advice);
       const { name, content } = options.file(hook);
       return [
         ...hookFiles(ctx).ops,
-        { type: "file", path: join(dir(ctx), name), content: `${JSON.stringify(content, null, 2)}\n` },
+        {
+          type: "file",
+          path: join(dir(ctx), name),
+          content: `${JSON.stringify(content, null, 2)}\n`,
+          coveredBy: alsoRead(options.alsoReads, ctx),
+        },
       ];
     },
   };
@@ -160,11 +172,13 @@ export function claudeStyleHook(hook: NativeHook): JsonValue {
   return { ...(hook.tools ? { matcher: hook.tools.join("|") } : {}), hooks: [entry] };
 }
 
-/** Claude Code's settings files, which several harnesses also run hooks from. */
-export const CLAUDE_HOOKS: ScopedLoc = {
-  user: ({ env }) => join(env.home, ".claude", "settings.json"),
-  local: ({ env }) => join(env.projectRoot, ".claude", "settings.json"),
-};
+/**
+ * Claude Code's settings files as the other harnesses that run its hooks find them: always
+ * `~/.claude/settings.json`, because CLAUDE_CONFIG_DIR moves it for Claude Code alone. Only ever an
+ * `alsoReads` entry. Each reader's spec entry for it says the same place; this is Devin's, which
+ * reads it at both scopes. A harness the spec has names its own (`reads(id, "claude-settings")`).
+ */
+export const CLAUDE_HOOKS: ScopedLoc = reads("devin", "claude-settings");
 
 /** A matcher that must equal a whole tool name, for harnesses that test theirs as an unanchored regex. */
 export const anchored = (tools: string[]): string => `^(${tools.join("|")})$`;

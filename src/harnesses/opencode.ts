@@ -1,20 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { parse } from "jsonc-parser";
-import { defineHarness, type LocCtx, type PlanCtx, unsupported } from "../harness/define.js";
+import { defineHarness, type PlanCtx, unsupported } from "../harness/define.js";
 import { dialect, noToolGrants, proseSkillRef } from "../harness/dialect.js";
-import { configRootExists, inConfig, xdgConfig } from "../harness/locations.js";
+import { loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import type { StdioServerNode } from "../ir/nodes.js";
 import { markdownAgents } from "../surfaces/agents.js";
 import { markdownCommands } from "../surfaces/commands.js";
 import { compactEntry, httpEntry, mcpConfig } from "../surfaces/mcp.js";
 import { CLAUDE_SKILLS, sharedSkills } from "../surfaces/shared.js";
-
-/** `<dir>/<base>.jsonc` if the user keeps one, otherwise `<dir>/<base>.json`. */
-export function jsonOrJsonc(dir: string, base: string): string {
-  const jsonc = join(dir, `${base}.jsonc`);
-  return existsSync(jsonc) ? jsonc : join(dir, `${base}.json`);
-}
 
 /** The OpenCode family starts a server from one array, and adds `environment` to its own. */
 export function opencodeEntry(extra: Record<string, boolean> = {}) {
@@ -51,47 +44,38 @@ function mcpKeyPath(file: string, _ctx: PlanCtx): string[] {
   return ["mcp", "servers"];
 }
 
-const home = xdgConfig("opencode", "OPENCODE_CONFIG_DIR");
-
 export const opencode = defineHarness({
   id: "opencode",
   label: "OpenCode",
-  configRoot: { user: home, local: ".opencode" },
-  detect: configRootExists(home),
+  ...specRoot("opencode"),
   // Subagents take permission rules rather than a tool list, and skills are loaded by the model.
   dialect: dialect({
     toolRef: (server, tool) => `${server}_${tool}`,
     skillRef: proseSkillRef,
     ...noToolGrants,
   }),
+  // OpenCode reads .claude/skills too, and with a skill in both loads one copy or the other from
+  // run to run (seen in the e2e image, 1.19.6).
+  loadsSkillsFrom: [CLAUDE_SKILLS],
   kinds: {
-    skill: sharedSkills({ alsoReads: [CLAUDE_SKILLS] }),
-    agent: markdownAgents(
-      { user: inConfig("agents"), local: inConfig("agents") },
+    skill: sharedSkills({ dir: loc("opencode", "shared-skills") }),
+    agent: markdownAgents(loc("opencode", "agents"), {
       // An agent file defaults to a primary agent; a package ships subagents.
-      { frontmatter: ({ description }) => ({ description, mode: "subagent" }) },
-    ),
-    command: markdownCommands(
-      { user: inConfig("commands"), local: inConfig("commands") },
-      { frontmatter: ({ description }) => ({ description }) },
-    ),
+      frontmatter: ({ description }) => ({ description, mode: "subagent" }),
+    }),
+    command: markdownCommands(loc("opencode", "commands"), {
+      frontmatter: ({ description }) => ({ description }),
+    }),
     mcpServer: mcpConfig({
-      file: {
-        user: ({ configRoot }: LocCtx) => jsonOrJsonc(configRoot, "opencode"),
-        local: ({ env }: LocCtx) => jsonOrJsonc(env.projectRoot, "opencode"),
-      },
-      format: "jsonc",
+      // opencode.jsonc if the user keeps one, otherwise opencode.json: in the config directory, and
+      // for a project at the repository root rather than in .opencode.
+      ...mcpTarget("opencode"),
+      // The file on disk decides the key, not the spec's default for a new file.
       keyPath: mcpKeyPath,
       stdio: opencodeEntry(),
       http: opencodeHttpEntry(),
     }),
     hook: unsupported("OpenCode hooks are code plugins, not commands"),
   },
-  sources: [
-    "https://opencode.ai/docs/mcp-servers/",
-    "https://opencode.ai/docs/config/",
-    "https://opencode.ai/docs/skills/",
-    "https://opencode.ai/docs/agents/",
-    "https://opencode.ai/docs/commands/",
-  ],
+  sources: specSources("opencode"),
 });

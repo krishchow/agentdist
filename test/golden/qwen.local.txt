@@ -1,4 +1,4 @@
-[warn] hook:guard Qwen Code asks you to approve a project's hooks once before it runs them
+[next]  Qwen Code runs a project's hooks only with folder trust on and the folder trusted
 
 === .qwen/settings.json (json) → mcpServers . demo
 {
@@ -95,4 +95,4 @@ description: Ship the current change
 argument-hint: "[target]"
 ---
 
-Ship $ARGUMENTS using /demo-ship-it.
+Ship {{args}} using /demo-ship-it.

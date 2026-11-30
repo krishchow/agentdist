@@ -1,4 +1,5 @@
-[info] command:ship skipped: no command directory of its own; ship it as a skill
+[warn] command:ship command ship: GitHub Copilot has no argument placeholder and gives the model the arguments after the command's text, so $ARGUMENTS is written as "the arguments given after the command"
+[next]  GitHub Copilot loads the project's MCP servers and hooks only once you trust the folder
 
 === .github/mcp.json (json) → mcpServers . demo
 {
@@ -44,7 +45,7 @@ tools:
   - demo/doctor
 ---
 
-You review changes. Use demo/doctor to check the environment.
+You review changes. Use demo-doctor to check the environment.
 
 === .github/hooks/demo-greet.json
 {
@@ -85,14 +86,14 @@ description: Set the demo up. Use on first run.
 
 # Setup
 
-Call demo/doctor first, then run `node .github/skills/demo-setup/scripts/run.mjs check`.
+Call demo-doctor first, then run `node .github/skills/demo-setup/scripts/run.mjs check`.
 When it is ready, continue with /demo-ship-it or hand off to `demo-reviewer`.
 This is demo 1.2.3. Leave ${{ github.token }} and {{ handlebars }} alone.
 
 === .github/skills/demo-ship-it/references/notes.md
 # Notes
 
-See demo/status.
+See demo-status.
 
 === .github/skills/demo-ship-it/SKILL.md
 ---
@@ -103,3 +104,12 @@ description: Ship the thing.
 # Ship it
 
 No references here, so this file installs byte for byte.
+
+=== .github/skills/demo-ship/SKILL.md
+---
+name: demo-ship
+description: Ship the current change
+argument-hint: "[target]"
+---
+
+Ship the arguments given after the command using /demo-ship-it.

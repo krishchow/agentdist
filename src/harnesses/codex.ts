@@ -1,15 +1,17 @@
-import { defineHarness, type Skip, unsupported } from "../harness/define.js";
+import { defineHarness, type Skip } from "../harness/define.js";
 import { dialect, noToolGrants } from "../harness/dialect.js";
-import { configRootExists, dotHome, inConfig } from "../harness/locations.js";
+import { hookTarget, loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import type { HttpServerNode, McpServerNode, StdioServerNode } from "../ir/nodes.js";
 import { envRefs } from "../ir/templates.js";
 import type { JsonValue } from "../ops/types.js";
 import { tomlAgents } from "../surfaces/agents.js";
+import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
 import { claudeStyleHook, hooksConfig } from "../surfaces/hooks.js";
 import { compactEntry, mcpConfig } from "../surfaces/mcp.js";
 import { sharedSkills } from "../surfaces/shared.js";
 
-const home = dotHome(".codex", "CODEX_HOME");
+// Codex reads the cross-harness .agents/skills directory, which CODEX_HOME does not move.
+const skills = () => sharedSkills({ dir: loc("codex", "shared-skills") });
 
 /**
  * Codex's own field names. It does not hand a server the user's whole environment: `env_vars` is
@@ -60,28 +62,24 @@ function codexHttpEntry(server: HttpServerNode): JsonValue | Skip {
 export const codex = defineHarness({
   id: "codex",
   label: "Codex",
-  configRoot: { user: home, local: ".codex" },
-  detect: configRootExists(home),
+  ...specRoot("codex"),
   // A subagent file has no tool list; capabilities are narrowed through `features` instead.
   dialect: dialect({ skillRef: (name) => `$${name}`, ...noToolGrants }),
   kinds: {
-    skill: sharedSkills(),
-    agent: tomlAgents(
-      { user: inConfig("agents"), local: inConfig("agents") },
-      { fields: ({ name, description, prompt }) => ({ name, description, developer_instructions: prompt }) },
-    ),
-    command: unsupported("custom prompts are deprecated in Codex and user-only; ship it as a skill"),
+    skill: skills(),
+    agent: tomlAgents(loc("codex", "agents"), {
+      fields: ({ name, description, prompt }) => ({ name, description, developer_instructions: prompt }),
+    }),
+    // Custom prompts are deprecated and user-only; a skill is the slash command (`$name`).
+    command: commandsAsSkills(skills()),
     mcpServer: mcpConfig({
-      // The project file is read only once the user has trusted the project.
-      file: { user: inConfig("config.toml"), local: inConfig("config.toml") },
-      format: "toml",
-      keyPath: ["mcp_servers"],
+      // config.toml. The project file is read only once the user has trusted the project.
+      ...mcpTarget("codex"),
       stdio: codexMcpEntry as (server: StdioServerNode) => JsonValue,
       http: codexHttpEntry,
     }),
     hook: hooksConfig({
-      file: { user: inConfig("hooks.json"), local: inConfig("hooks.json") },
-      format: "json",
+      ...hookTarget("codex"),
       events: {
         SessionStart: "SessionStart",
         SessionEnd: "SessionEnd",
@@ -96,16 +94,21 @@ export const codex = defineHarness({
       projectDir: "$(git rev-parse --show-toplevel)",
       // Edits are one apply_patch tool, which a matcher may also call Edit or Write.
       tools: { Bash: "Bash", Edit: "Edit", Write: "Write", Read: null, Glob: null, Grep: null },
-      advice: "Codex runs a new hook only after you review and trust it with /hooks",
-      keyPath: (hook) => ["hooks", hook.event],
       item: claudeStyleHook,
     }),
   },
-  sources: [
-    "https://learn.chatgpt.com/docs/extend/mcp",
-    "https://learn.chatgpt.com/docs/build-skills",
-    "https://learn.chatgpt.com/docs/agent-configuration/subagents",
-    "https://learn.chatgpt.com/docs/custom-prompts",
-    "https://learn.chatgpt.com/docs/hooks",
+  notes: [
+    SHARED_COMMAND_NOTE,
+    {
+      kinds: ["agent", "mcpServer", "hook"],
+      scope: "local",
+      text: "Codex loads a project's .codex subagents, MCP servers and hooks only once you trust the project",
+    },
+    {
+      kinds: ["hook"],
+      text: "Codex runs a new or changed hook only after you review and trust it with /hooks",
+    },
   ],
+  // The spec's sources cover the locations; this one is for commands being skills.
+  sources: specSources("codex", "https://learn.chatgpt.com/docs/custom-prompts"),
 });

@@ -1,6 +1,6 @@
 import { defineHarness } from "../harness/define.js";
 import { CANONICAL_TOOLS, dialect } from "../harness/dialect.js";
-import { configRootExists, dotHome, inConfig } from "../harness/locations.js";
+import { hookTarget, loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import { HOOK_EVENTS } from "../schema/manifest.js";
 import { markdownAgents } from "../surfaces/agents.js";
 import { markdownCommands } from "../surfaces/commands.js";
@@ -8,13 +8,10 @@ import { hooksConfig } from "../surfaces/hooks.js";
 import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp.js";
 import { sharedSkills } from "../surfaces/shared.js";
 
-const home = dotHome(".qwen", "QWEN_HOME");
-
 export const qwen = defineHarness({
   id: "qwen",
   label: "Qwen Code",
-  configRoot: { user: home, local: ".qwen" },
-  detect: configRootExists(home),
+  ...specRoot("qwen"),
   // MCP tools are named as in Claude Code; the built-in tools are Gemini CLI's, mostly.
   dialect: dialect({
     tools: {
@@ -32,13 +29,13 @@ export const qwen = defineHarness({
     },
   }),
   kinds: {
-    skill: sharedSkills(),
-    agent: markdownAgents({ user: inConfig("agents"), local: inConfig("agents") }),
-    command: markdownCommands({ user: inConfig("commands"), local: inConfig("commands") }),
+    skill: sharedSkills({ dir: loc("qwen", "shared-skills") }),
+    agent: markdownAgents(loc("qwen", "agents")),
+    // Markdown commands take Gemini's placeholder; a `$ARGUMENTS` in one reaches the model as written,
+    // with the arguments appended after it.
+    command: markdownCommands(loc("qwen", "commands"), { argumentsPlaceholder: "{{args}}" }),
     mcpServer: mcpConfig({
-      file: { user: inConfig("settings.json"), local: inConfig("settings.json") },
-      format: "json",
-      keyPath: ["mcpServers"],
+      ...mcpTarget("qwen"),
       stdio: stdioEntry({}, { toolTimeout: { field: "timeout", unit: "ms" } }),
       http: httpEntry(
         {},
@@ -46,14 +43,11 @@ export const qwen = defineHarness({
       ),
     }),
     hook: hooksConfig({
-      file: { user: inConfig("settings.json"), local: inConfig("settings.json") },
-      format: "json",
+      ...hookTarget("qwen"),
       events: Object.fromEntries(HOOK_EVENTS.map((event) => [event, event])),
       projectDir: "$QWEN_PROJECT_DIR",
       // A matcher made only of Claude Code's tool names is accepted as it is.
       tools: Object.fromEntries(CANONICAL_TOOLS.map((tool) => [tool, tool])),
-      advice: "Qwen Code asks you to approve a project's hooks once before it runs them",
-      keyPath: (hook) => ["hooks", hook.event],
       item: (hook) => ({
         ...(hook.tools ? { matcher: hook.tools.join("|") } : {}),
         hooks: [
@@ -67,12 +61,12 @@ export const qwen = defineHarness({
       }),
     }),
   },
-  sources: [
-    "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/mcp.md",
-    "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/skills.md",
-    "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/sub-agents.md",
-    "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/commands.md",
-    "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/hooks.md",
-    "https://github.com/QwenLM/qwen-code/tree/main/docs/developers/tools",
+  notes: [
+    {
+      kinds: ["hook"],
+      scope: "local",
+      text: "Qwen Code runs a project's hooks only with folder trust on and the folder trusted",
+    },
   ],
+  sources: specSources("qwen"),
 });

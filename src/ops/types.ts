@@ -4,6 +4,8 @@
  * backs up and rolls back.
  */
 
+import type { NodeKind } from "../ir/nodes.js";
+
 export type ConfigFormat = "json" | "jsonc" | "toml" | "yaml";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -21,6 +23,12 @@ export interface FileOp {
    * harness does not end up listing the artifact twice.
    */
   satisfiedBy?: string[];
+  /**
+   * Config files the harness would also act on this artifact from, as for `ConfigItemOp`. If
+   * another harness in the plan registers the same node in one of them, this file is dropped and
+   * that registration is claimed instead.
+   */
+  coveredBy?: string[];
 }
 
 /** One key the package owns inside a config file that belongs to the user. */
@@ -76,10 +84,13 @@ export interface PlannedItem extends ConfigItemOp {
 }
 
 export interface Diagnostic {
-  level: "info" | "warn";
+  /** `info`: something skipped; `warn`: something changed or lost; `next`: what the user does now. */
+  level: "info" | "warn" | "next";
   harness: string;
   node?: string;
   message: string;
+  /** For `next`: the kinds of artifact it is about, or every kind when absent. */
+  kinds?: NodeKind[];
 }
 
 export interface Plan {

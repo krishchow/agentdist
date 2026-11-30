@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { install, missingEnv, status, uninstall } from "../src/api.js";
@@ -6,9 +6,17 @@ import { defineHarness, unsupported } from "../src/harness/define.js";
 import { dialect } from "../src/harness/dialect.js";
 import { dotHome, inConfig, inHome, inProject } from "../src/harness/locations.js";
 import { claude } from "../src/harnesses/claude.js";
+import { cline } from "../src/harnesses/cline.js";
 import { codex } from "../src/harnesses/codex.js";
+import { copilot } from "../src/harnesses/copilot.js";
 import { cursor } from "../src/harnesses/cursor.js";
+import { devin } from "../src/harnesses/devin.js";
+import { factory } from "../src/harnesses/factory.js";
 import { gemini } from "../src/harnesses/gemini.js";
+import { kilo } from "../src/harnesses/kilo.js";
+import { opencode } from "../src/harnesses/opencode.js";
+import { pi } from "../src/harnesses/pi.js";
+import { qwen } from "../src/harnesses/qwen.js";
 import { zed } from "../src/harnesses/zed.js";
 import type { Package } from "../src/ir/nodes.js";
 import { markdownAgents } from "../src/surfaces/agents.js";
@@ -97,6 +105,38 @@ describe("install into Claude Code", () => {
     install({ pkg: demo(), harnesses: [claude], scope: "user", env });
     expect(existsSync(join(env.home, "elsewhere/skills/demo-setup/SKILL.md"))).toBe(true);
     expect(existsSync(join(env.home, "elsewhere/.claude.json"))).toBe(true);
+  });
+
+  it("puts shared skills under a variable that replaces the home directory, and only for that harness", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    env.vars.GEMINI_CLI_HOME = join(env.home, "gemini-home");
+    env.vars.FACTORY_HOME_OVERRIDE = join(env.home, "factory-home");
+    install({ pkg: demo(), harnesses: [gemini, factory, codex], scope: "user", env });
+    for (const home of ["gemini-home", "factory-home", "."]) {
+      expect(existsSync(join(env.home, home, ".agents/skills/demo-setup/SKILL.md"))).toBe(true);
+    }
+    expect(existsSync(join(env.home, "factory-home/.factory/mcp.json"))).toBe(true);
+    expect(existsSync(join(env.home, "gemini-home/.gemini/settings.json"))).toBe(true);
+  });
+
+  it.each([
+    [codex, "CODEX_HOME", ".codex"],
+    [copilot, "COPILOT_HOME", ".copilot"],
+    [qwen, "QWEN_HOME", ".qwen"],
+    [opencode, "OPENCODE_CONFIG_DIR", ".config/opencode"],
+    [kilo, "KILO_CONFIG_DIR", ".config/kilo"],
+    [cline, "CLINE_DIR", ".cline"],
+    [pi, "PI_CODING_AGENT_DIR", ".pi"],
+  ] as const)("writes %s's own directory where %s says, and nothing where it was", (harness, name, dir) => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    const moved = join(dirname(env.home), "moved");
+    env.vars[name] = moved;
+    const result = install({ pkg: demo(), harnesses: [harness], scope: "user", env });
+    expect(result.applied).toBe(true);
+    expect(existsSync(moved)).toBe(true);
+    expect(existsSync(join(env.home, dir))).toBe(false);
+    uninstall({ pkgName: "demo", scope: "user", env });
+    expect(existsSync(moved)).toBe(false);
   });
 
   it("installs a file with no references byte for byte, apart from its name", () => {
@@ -217,6 +257,37 @@ describe("ownership", () => {
     expect(status("demo", env)).toEqual({});
   });
 
+  it("gives the user's own config file back byte for byte on uninstall", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    const files = {
+      // Gemini: MCP servers and hooks in one settings file, written before the install.
+      ".gemini/settings.json": `{\n  "security": { "auth": { "selectedType": "gemini-api-key" } }\n}\n`,
+      // Zed: JSONC with a comment.
+      ".config/zed/settings.json": `// mine\n{\n  "theme": "One Dark"\n}\n`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(env.home, path)), { recursive: true });
+      writeFileSync(join(env.home, path), content);
+    }
+    install({ pkg: demo(), harnesses: [gemini, zed], scope: "user", env });
+    expect(JSON.parse(read(env.home, ".gemini/settings.json")).hooks).toBeDefined();
+    uninstall({ pkgName: "demo", scope: "user", env });
+    for (const [path, content] of Object.entries(files)) expect(read(env.home, path)).toBe(content);
+  });
+
+  it("keeps a container it created once the user has put something of theirs in it", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    mkdirSync(join(env.home, ".gemini"));
+    writeFileSync(join(env.home, ".gemini/settings.json"), "{}\n");
+    install({ pkg: demo(), harnesses: [gemini], scope: "user", env });
+    const file = join(env.home, ".gemini/settings.json");
+    const config = JSON.parse(read(file));
+    config.mcpServers.mine = { command: "mine" };
+    writeFileSync(file, JSON.stringify(config, null, 2));
+    uninstall({ pkgName: "demo", scope: "user", env });
+    expect(JSON.parse(read(file))).toEqual({ mcpServers: { mine: { command: "mine" } } });
+  });
+
   it("rolls every write back when one fails", () => {
     const env = sandbox();
     install({ pkg: demo(), harnesses: [claude], scope: "user", env });
@@ -301,28 +372,128 @@ describe("hooks", () => {
 
   it("does not register a hook twice for a harness that also runs Claude Code's", () => {
     const env = sandbox();
-    install({ pkg: demo(), harnesses: [claude, cursor], scope: "local", env });
+    install({ pkg: demo(), harnesses: [claude, devin], scope: "local", env });
     expect(read(env.projectRoot, ".claude/settings.json")).toContain("guard.mjs");
-    expect(existsSync(join(env.projectRoot, ".cursor/hooks.json"))).toBe(false);
+    expect(existsSync(join(env.projectRoot, ".devin/hooks.v1.json"))).toBe(false);
+  });
 
-    // On its own, Cursor gets its own registration, in its own shape and tool names.
-    const alone = sandbox();
-    install({ pkg: demo(), harnesses: [cursor], scope: "local", env: alone });
-    expect(JSON.parse(read(alone.projectRoot, ".cursor/hooks.json"))).toEqual({
+  it("lets Copilot run Claude Code's project hooks instead of a file of its own", () => {
+    // In a project Copilot runs both, so a hook in each would fire twice per Copilot session.
+    const env = sandbox();
+    const hookFile = join(env.projectRoot, ".github/hooks/demo-guard.json");
+    install({ pkg: demo(), harnesses: [claude, copilot], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".github/hooks"))).toBe(false);
+    const settings = join(env.projectRoot, ".claude/settings.json");
+    expect(read(settings)).toContain("guard.mjs");
+    const item = status("demo", env).local?.items.find((i) => i.keyPath.join(".") === "hooks.PreToolUse");
+    expect(item?.harnesses).toEqual(["claude", "copilot"]);
+
+    // Without the package, removing Claude Code keeps the registration Copilot still uses, and
+    // says that it did.
+    const kept = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"] });
+    expect(read(settings)).toContain("guard.mjs");
+    expect(existsSync(join(env.projectRoot, ".agentdist/demo/hooks/guard.mjs"))).toBe(true);
+    expect(kept.diagnostics.map((d) => `${d.level} ${d.harness}`)).toEqual(["warn claude", "next copilot"]);
+    expect(kept.diagnostics[0]!.message).toContain(".claude/settings.json");
+    // The next install gives Copilot a file of its own and takes the registration back out.
+    install({ pkg: demo(), harnesses: [copilot], scope: "local", env });
+    expect(existsSync(hookFile)).toBe(true);
+    expect(existsSync(settings)).toBe(false);
+
+    uninstall({ pkgName: "demo", scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".github"))).toBe(false);
+  });
+
+  it("plans the harnesses that stay again when one is removed and the package is at hand", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    const pkg = demo();
+    const settings = join(env.projectRoot, ".claude/settings.json");
+    install({ pkg, harnesses: [claude, copilot, cursor], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".github/hooks"))).toBe(false);
+    expect(existsSync(join(env.projectRoot, ".agents/skills"))).toBe(false);
+
+    const dry = uninstall({
+      pkgName: "demo",
+      scope: "local",
+      env,
+      harnessIds: ["claude"],
+      pkg,
+      dryRun: true,
+    });
+    expect(dry.actions.some((a) => a.type === "create" && a.target.includes(".github/hooks"))).toBe(true);
+    expect(existsSync(settings)).toBe(true);
+
+    // Copilot gets the hook file it left to Claude Code, Cursor the skills it read from
+    // .claude/skills, and nothing of Claude Code's is left for Claude Code to run.
+    const result = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"], pkg });
+    expect(result.applied).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(existsSync(join(env.projectRoot, ".github/hooks/demo-guard.json"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".agents/skills/demo-setup/SKILL.md"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".claude"))).toBe(false);
+    expect(status("demo", env).local?.harnesses).toEqual(["copilot", "cursor"]);
+
+    // The same as installing for those two in the first place.
+    const fresh = sandbox({ DEMO_API_TOKEN: "t" });
+    install({ pkg, harnesses: [copilot, cursor], scope: "local", env: fresh });
+    const ledgerOf = (e: typeof env) => {
+      const { installedAt: _, ...rest } = status("demo", e).local!;
+      return rest;
+    };
+    expect(ledgerOf(env)).toEqual(ledgerOf(fresh));
+
+    uninstall({ pkgName: "demo", scope: "local", env, pkg });
+    expect(readdirSync(env.projectRoot)).toEqual([]);
+  });
+
+  it("plans a project install knowing what the user install put in the shared skills", () => {
+    const env = sandbox({ DEMO_API_TOKEN: "t" });
+    install({ pkg: demo(), harnesses: [codex], scope: "user", env });
+    expect(existsSync(join(env.home, ".agents/skills/demo-ship/SKILL.md"))).toBe(true);
+    const result = install({ pkg: demo(), harnesses: [cursor, claude], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".cursor/commands/demo-ship.md"))).toBe(false);
+    expect(existsSync(join(env.projectRoot, ".claude/commands/demo-ship.md"))).toBe(true);
+    expect(result.diagnostics.filter((d) => d.node === "command:ship" && d.level === "info")).toHaveLength(1);
+
+    // Once the user install is gone, the next project install gives Cursor its own command.
+    uninstall({ pkgName: "demo", scope: "user", env });
+    install({ pkg: demo(), harnesses: [cursor], scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".cursor/commands/demo-ship.md"))).toBe(true);
+  });
+
+  it("removes with the ledger alone when the package at hand is another version", () => {
+    const env = sandbox();
+    install({ pkg: demo(), harnesses: [claude, copilot], scope: "local", env });
+    const newer = { ...demo(), version: "9.9.9" };
+    const result = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"], pkg: newer });
+    expect(read(env.projectRoot, ".claude/settings.json")).toContain("guard.mjs");
+    expect(result.diagnostics[0]!.message).toContain("this is 9.9.9");
+  });
+
+  it("gives Copilot its own user hooks, since it does not run Claude Code's", () => {
+    const env = sandbox();
+    install({ pkg: demo(), harnesses: [claude, copilot], scope: "user", env });
+    expect(read(env.home, ".claude/settings.json")).toContain("guard.mjs");
+    expect(existsSync(join(env.home, ".copilot/hooks/demo-guard.json"))).toBe(true);
+  });
+
+  it("gives Cursor its own hooks, with Claude Code's command so Cursor runs one of the two", () => {
+    // Cursor skips a Claude Code settings file whose groups have no matcher, so it cannot rely on
+    // Claude Code's copy; it drops a Claude Code hook whose command is identical to its own.
+    const env = sandbox();
+    install({ pkg: demo(), harnesses: [claude, cursor], scope: "local", env });
+    const claudeHook = JSON.parse(read(env.projectRoot, ".claude/settings.json")).hooks.PreToolUse[0]
+      .hooks[0];
+    expect(JSON.parse(read(env.projectRoot, ".cursor/hooks.json"))).toEqual({
       version: 1,
       hooks: {
-        preToolUse: [
-          {
-            command: 'node "$CURSOR_PROJECT_DIR/.agentdist/demo/hooks"/guard.mjs',
-            matcher: "Shell|Write",
-            timeout: 10,
-          },
-        ],
+        preToolUse: [{ command: claudeHook.command, matcher: "Shell|Write", timeout: 10 }],
         sessionStart: [{ command: "echo demo ready" }],
       },
     });
-    uninstall({ pkgName: "demo", scope: "local", env: alone });
-    expect(existsSync(join(alone.projectRoot, ".cursor"))).toBe(false);
+    expect(claudeHook.command).toBe('node "$CLAUDE_PROJECT_DIR/.agentdist/demo/hooks"/guard.mjs');
+    uninstall({ pkgName: "demo", scope: "local", env });
+    expect(existsSync(join(env.projectRoot, ".cursor"))).toBe(false);
   });
 
   it("leaves a key that was already there when it arrived", () => {
@@ -450,5 +621,27 @@ describe("harnesses that share a directory", () => {
     const agent = read(env.projectRoot, ".alpha/agents/demo-reviewer.md");
     expect(agent).not.toContain("model:");
     expect(agent).not.toContain("color:");
+  });
+});
+
+describe("next steps", () => {
+  it("says a harness's note only for its scope and for what was installed", () => {
+    const noted = {
+      ...claude,
+      id: "noted",
+      notes: [
+        { kinds: ["mcpServer" as const], scope: "local" as const, text: "approve the servers" },
+        { kinds: ["hook" as const], text: "review the hooks" },
+        { kinds: ["agent" as const], text: "never said: no agent is installed" },
+        { text: "always said" },
+      ],
+    };
+    const steps = (scope: "user" | "local", pkg: Package) =>
+      install({ pkg, harnesses: [noted], scope, env: sandbox({ DEMO_API_TOKEN: "t" }), dryRun: true })
+        .diagnostics.filter((d) => d.level === "next")
+        .map((d) => d.message);
+    const noAgents: Package = { ...demo(), nodes: demo().nodes.filter((n) => n.kind !== "agent") };
+    expect(steps("local", noAgents)).toEqual(["approve the servers", "review the hooks", "always said"]);
+    expect(steps("user", noAgents)).toEqual(["review the hooks", "always said"]);
   });
 });

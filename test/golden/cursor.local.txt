@@ -1,4 +1,6 @@
 [warn] agent:reviewer agent reviewer: its tool restrictions could not be expressed for Cursor; it gets the harness's default tools
+[next]  Cursor's CLI runs in a project only once you trust it
+[next]  Cursor asks you to approve the project's MCP servers (or run `cursor-agent mcp enable <name>`)
 
 === .cursor/mcp.json (json) → mcpServers . demo
 {
@@ -9,6 +11,7 @@
     "demo-mcp@1.2.3"
   ],
   "env": {
+    "DEMO_TOKEN": "${DEMO_TOKEN:-}",
     "DEMO_MODE": "1"
   }
 }
@@ -27,7 +30,7 @@
 
 === .cursor/hooks.json (json) → hooks . preToolUse [] (one element)
 {
-  "command": "node \"$CURSOR_PROJECT_DIR/.agentdist/demo/hooks\"/guard.mjs",
+  "command": "node \"$CLAUDE_PROJECT_DIR/.agentdist/demo/hooks\"/guard.mjs",
   "matcher": "Shell|Write",
   "timeout": 10
 }
