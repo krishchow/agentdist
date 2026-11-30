@@ -8,7 +8,7 @@ import type { StdioServerNode } from "../ir/nodes.js";
 import { markdownAgents } from "../surfaces/agents.js";
 import { markdownCommands } from "../surfaces/commands.js";
 import { compactEntry, httpEntry, mcpConfig } from "../surfaces/mcp.js";
-import { sharedSkills } from "../surfaces/shared.js";
+import { CLAUDE_SKILLS, sharedSkills } from "../surfaces/shared.js";
 
 /** `<dir>/<base>.jsonc` if the user keeps one, otherwise `<dir>/<base>.json`. */
 export function jsonOrJsonc(dir: string, base: string): string {
@@ -64,6 +64,9 @@ export const opencode = defineHarness({
     skillRef: proseSkillRef,
     ...noToolGrants,
   }),
+  // OpenCode reads .claude/skills too, and with a skill in both loads one copy or the other from
+  // run to run (seen in the e2e image, 1.19.6).
+  loadsSkillsFrom: [CLAUDE_SKILLS],
   kinds: {
     skill: sharedSkills(),
     agent: markdownAgents(

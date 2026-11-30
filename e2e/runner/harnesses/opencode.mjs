@@ -51,20 +51,4 @@ export const opencode = {
   listed: ["skill", "agent", "mcpServer"],
   toolCall: false,
   hookEvents: [],
-  known: {
-    // With Claude Code installed there are two copies of the skill it can read, its own in
-    // .agents/skills and Claude Code's, which names tools Claude Code's way.
-    "with-claude:user/check:skillBody": {
-      because:
-        "OpenCode reads .claude/skills as well as .agents/skills and loads either copy of a skill, from run to run",
-      detail: "the skill says mcp__probe__stdio_canary",
-      sometimes: true,
-    },
-    "with-claude:local/check:skillBody": {
-      because:
-        "OpenCode reads .claude/skills as well as .agents/skills and loads either copy of a skill, from run to run",
-      detail: "the skill says mcp__probe__stdio_canary",
-      sometimes: true,
-    },
-  },
 };

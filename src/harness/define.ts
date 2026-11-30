@@ -122,6 +122,12 @@ export interface HarnessDef {
    * skill in a directory it reads does not stand in for its own command of that name.
    */
   skillsApart?: boolean;
+  /**
+   * Skills directories of other harnesses that this one loads a skill from as readily as from its
+   * own, with no telling which copy it takes. A harness installed alongside that writes there
+   * writes in the portable dialect, so either copy reads right in both.
+   */
+  loadsSkillsFrom?: ScopedLoc[];
   kinds: { [K in NodeKind]: Handler<K> };
   /**
    * How content should spell an absolute path, when the default (`~/…` or repo-relative) is wrong

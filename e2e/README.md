@@ -75,8 +75,7 @@ model none to call, and its mcp call is ❔.
 
 What a harness does not do, as opposed to what agentdist got wrong, is recorded in its adapter as
 `known`, for a cell check as for an artifact: Claude Code, Factory, Gemini CLI, Qwen Code, pi and
-Goose each lose some or all of a project's artifacts when started in a subdirectory, and OpenCode
-next to Claude Code loads either copy of a skill.
+Goose each lose some or all of a project's artifacts when started in a subdirectory.
 
 The other checks that belong to the cell rather than one artifact:
 

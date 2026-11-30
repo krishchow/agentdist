@@ -237,6 +237,41 @@ describe("harnesses installed together", () => {
     }
   });
 
+  it("writes Claude Code's skills in prose next to a harness that may load them for its own", () => {
+    const skill = (ids: string[], scope: Scope, vars: Record<string, string> = {}) => {
+      const plan = planInstall(
+        demo(),
+        HARNESSES.filter((h) => ids.includes(h.id)),
+        scope,
+        { ...env, vars },
+      );
+      const file = plan.files.find((f) =>
+        /\.claude\/skills\/demo-setup\/SKILL\.md$|elsewhere\/skills\/demo-setup\/SKILL\.md$/.test(f.path),
+      );
+      return {
+        text: String(file?.content),
+        warned: plan.diagnostics.some(
+          (d) => d.harness === "claude" && d.level === "warn" && /in prose/.test(d.message),
+        ),
+      };
+    };
+    for (const scope of SCOPES) {
+      const alone = skill(["claude"], scope);
+      expect(alone.text).toContain("mcp__demo__doctor");
+      expect(alone.warned).toBe(false);
+      const beside = skill(["claude", "opencode"], scope);
+      expect(beside.text).not.toContain("mcp__demo__doctor");
+      expect(beside.text).toContain("`doctor` (demo MCP tool)");
+      expect(beside.warned).toBe(true);
+      // Cursor claims Claude Code's copy and does not pick at random.
+      expect(skill(["claude", "cursor"], scope).text).toContain("mcp__demo__doctor");
+    }
+    // OpenCode reads ~/.claude/skills wherever Claude Code's own directory has moved to.
+    expect(skill(["claude", "opencode"], "user", { CLAUDE_CONFIG_DIR: "/elsewhere" }).text).toContain(
+      "mcp__demo__doctor",
+    );
+  });
+
   it("gives Goose its subagents in the directory it prefers, in its own dialect", () => {
     for (const [scope, path] of [
       ["user", "/home/u/.goose/agents/demo-reviewer.md"],
