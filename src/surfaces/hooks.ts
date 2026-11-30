@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { STATE_DIR, scopeRoot } from "../executor/ledger.js";
 import type { Handler, PlanCtx, ScopedLoc } from "../harness/define.js";
+import { reads } from "../harness/spec.js";
 import type { HookNode } from "../ir/nodes.js";
 import { renderHooksDir } from "../ir/templates.js";
 import type { ConfigFormat, FileOp, JsonValue, Op } from "../ops/types.js";
@@ -171,11 +172,13 @@ export function claudeStyleHook(hook: NativeHook): JsonValue {
   return { ...(hook.tools ? { matcher: hook.tools.join("|") } : {}), hooks: [entry] };
 }
 
-/** Claude Code's settings files, which several harnesses also run hooks from. */
-export const CLAUDE_HOOKS: ScopedLoc = {
-  user: ({ env }) => join(env.home, ".claude", "settings.json"),
-  local: ({ env }) => join(env.projectRoot, ".claude", "settings.json"),
-};
+/**
+ * Claude Code's settings files as the other harnesses that run its hooks find them: always
+ * `~/.claude/settings.json`, because CLAUDE_CONFIG_DIR moves it for Claude Code alone. Only ever an
+ * `alsoReads` entry. Each reader's spec entry for it says the same place; this is Devin's, which
+ * reads it at both scopes. A harness the spec has names its own (`reads(id, "claude-settings")`).
+ */
+export const CLAUDE_HOOKS: ScopedLoc = reads("devin", "claude-settings");
 
 /** A matcher that must equal a whole tool name, for harnesses that test theirs as an unanchored regex. */
 export const anchored = (tools: string[]): string => `^(${tools.join("|")})$`;

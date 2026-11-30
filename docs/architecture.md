@@ -13,7 +13,7 @@ Each arrow is one module boundary, and data crosses it in one direction only.
 | IR | `src/ir` | packages: skills, subagents, commands, MCP servers, references | harnesses, scopes, the filesystem beyond reading the package |
 | Transforms | `src/transforms` | one markdown file and a dialect | where the file is going |
 | Surfaces | `src/surfaces` | one kind of artifact and one way of storing it | which harness is asking |
-| Harnesses | `src/harnesses` | one harness: its directories, config files and dialect | other harnesses, and how anything is written |
+| Harnesses | `src/harnesses` | one harness: which spec entries it installs into, its entry shapes and dialect | other harnesses, how anything is written, and how a path is put together |
 | Planner | `src/ops/plan.ts` | merging what several harnesses asked for | what any op means |
 | Executor | `src/executor` | files, config formats, ownership | packages and harnesses |
 | Pack | `src/pack` | native plugin formats | installing |
@@ -60,7 +60,7 @@ Handlers are not written per harness. They come from **surfaces**:
 | Surface | Parameters | Used for |
 |---|---|---|
 | `skillsDir(dir)` | directory per scope, other directories the harness also reads | Agent Skills folders |
-| `sharedSkills()` | the same, fixed to `.agents/skills` | the cross-harness skills directory |
+| `sharedSkills({dir})` | the same, for `.agents/skills` as the harness finds it | the cross-harness skills directory |
 | `markdownAgents(dir, opts)` | directory, extension, tool-list style, folder layout | subagents as markdown |
 | `tomlAgents(dir, opts)` | directory, field builder | subagents as TOML (Codex) |
 | `markdownCommands(dir, opts)` / `tomlCommands` | directory, arguments placeholder | slash commands |
@@ -70,6 +70,64 @@ Handlers are not written per harness. They come from **surfaces**:
 
 So Factory's subagents are `markdownAgents` pointed at `droids/` instead of `agents/`, and twelve
 harnesses share the single `sharedSkills()` handler. See [adding a harness](adding-a-harness.md).
+
+### Where the paths come from
+
+A harness file does not say where anything is. Locations come from the agent-spec package: one
+declarative file per harness
+(config root and its relocation variables, each directory and config file with a stable id, the
+key a config file keeps MCP servers or hooks under, which entries are install targets, and the
+documentation each rests on), and the resolver that turns an entry into a path on a given machine.
+`src/harness/spec.ts` is the only module that imports it. It hands a harness file the engine's own
+types:
+
+```ts
+...specRoot("claude"),                              // configRoot and detect
+skill: skillsDir(loc("claude", "skills")),          // skills.user and skills.project
+mcpServer: mcpConfig({ ...mcpTarget("claude"), stdio, http }),   // file, format, keyPath
+hook: hooksConfig({ ...hookTarget("claude"), events, item }),
+sources: specSources("claude"),
+```
+
+Only locations moved. Dialects, entry shapes, event and tool maps, the expression for the project
+directory in a hook command, notes, unsupported reasons and OpenCode's detection of which config
+dialect a file is in stay in TypeScript, as do the engine's own `.agentdist` state paths and the
+plugin formats `pack` writes.
+
+Three properties are held by tests rather than by convention:
+
+- **No fallback.** The adapter checks what it is asked for when it is called, which for a harness
+  file is at module load. An unknown harness or entry id, an entry the spec does not mark as an
+  install target, or one that is not authored content or configuration, throws there. A short id
+  (`loc("claude", "agents")`) names the entry at both scopes and throws if the spec has only one;
+  a harness that has it at one scope names that entry in full (`loc("cline", "skills.user")`).
+- **One resolver.** The adapter finds entries and maps names (the spec's `project` scope is the
+  engine's `local`); which candidate applies and what is under it is the spec's resolver's answer.
+  `test/spec.test.ts` reads each harness file and the shared surfaces as text and fails on a path
+  assembled beside the spec.
+- **The machine's own paths.** The spec's resolver works on POSIX paths. The adapter gives it a
+  stand-in for the home directory, the repository and each relocation variable, and puts what it
+  returns back together with `node:path`. So a variable relocates when it is absolute by the
+  machine's rule (`D:\cfg` on Windows), a location that is exactly a variable's value is the value
+  as the user wrote it, and a path has one separator. `test/windows.test.ts` runs the adapter with
+  Windows' `node:path`.
+- **A location follows `configRoot`.** A location is handed the config directory of the harness
+  being planned (`LocCtx.configRoot`), and whatever the spec puts under the harness's `config` root
+  is resolved under that directory. For a built-in harness the two are the same. They differ for a
+  harness made by spreading a built-in one with a `configRoot` of its own, whose files follow it;
+  what the spec keeps outside the root (`~/.claude.json`, `.agents/skills`) does not move.
+- **Parity in both directions.** For every harness, scope, and relocation variable, every planned
+  path must be inside a spec install target of the right kind, with the layout and key the spec
+  states; and every install target the spec has must be used, or listed in that test's `DECLINED`
+  table with a reason. The spec is broader than the engine, so a new install target in it does not
+  become one here until someone decides it should.
+
+The spec is a devDependency, vendored as a packed tarball in `vendor/` until it is published, and
+compiled into `dist` (`noExternal` in `tsup.config.ts`). Nothing is read from disk at run time, so
+a consumer that bundles agentdist into one file still works, and cannot resolve a different copy
+of the data than the goldens were run against. `SPEC_VERSION` in the adapter is the version built
+in. `test/locations.test.ts` states every harness's paths literally, with each relocation variable
+set, so that a spec update which moves an install location is a failing test, not a surprise.
 
 A **dialect** is how a harness spells what content refers to symbolically: an MCP tool's name, a
 skill invocation, the built-in tool names in a subagent's allowlist. Rendering references is the
@@ -141,4 +199,7 @@ plugin's dialect into a directory the target owns.
 ## Extending
 
 `runCli` takes a `harnesses` array, so a package or a wrapper can add a harness the engine does not
-ship, or narrow the list. Everything a harness file uses is exported from the package root.
+ship, or narrow the list. Such a harness need not be in the spec: `defineHarness`, the surfaces and
+the location helpers in `src/harness/locations.ts` (`dotHome`, `xdgConfig`, `inConfig`, `inHome`,
+`inProject`) are exported from the package root, and it builds its locations with those. The spec
+adapter is not exported.

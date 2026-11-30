@@ -78,6 +78,7 @@
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.3",
     "@types/node": "^26.6.6",
+    "agent-spec": "file:vendor/agent-spec-0.0.0.tgz",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"

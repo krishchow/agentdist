@@ -1,36 +1,33 @@
 import { defineHarness } from "../harness/define.js";
 import { dialect, noToolGrants, proseSkillRef, proseToolRef } from "../harness/dialect.js";
-import { configRootExists, inConfig, inHome, inProject, xdgConfig } from "../harness/locations.js";
+import { loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import { markdownAgents } from "../surfaces/agents.js";
 import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
 import { anchored, claudeStyleHook, hooksDir } from "../surfaces/hooks.js";
 import { compactEntry, headerEnv, mcpConfig } from "../surfaces/mcp.js";
 import { sharedSkills } from "../surfaces/shared.js";
 
-const home = xdgConfig("goose");
+const skills = () => sharedSkills({ dir: loc("goose", "shared-skills") });
 
 export const goose = defineHarness({
   id: "goose",
   label: "Goose",
-  configRoot: { user: home, local: ".goose" },
-  detect: configRootExists(home),
+  ...specRoot("goose"),
   // `/skills` only lists skills; the model loads one with its load_skill tool, so a skill is named.
   // A subagent's `tools` is accepted and ignored: it gets the same tools whatever the list says.
   dialect: dialect({ toolRef: proseToolRef, skillRef: proseSkillRef, ...noToolGrants }),
   kinds: {
-    skill: sharedSkills(),
+    skill: skills(),
     // Subagents the model can delegate to. Goose reads seven directories, and when two have an
     // agent of the same name, .goose/agents wins at either scope, ~/.goose/agents even over its
     // config directory's agents (checked in the e2e image, 1.61.0). It reads `name`, `description`
     // and the body, and `model`, which it sends to the provider as written, so that is left out.
-    agent: markdownAgents({ user: inHome(".goose", "agents"), local: inProject(".goose", "agents") }),
+    agent: markdownAgents(loc("goose", "agents")),
     // Goose's own slash commands point at recipes; a skill is invoked with `/skills <name>`.
-    command: commandsAsSkills(sharedSkills()),
+    command: commandsAsSkills(skills()),
     // An MCP server is an "extension", configured for the user only.
     mcpServer: mcpConfig({
-      file: { user: inConfig("config.yaml") },
-      format: "yaml",
-      keyPath: ["extensions"],
+      ...mcpTarget("goose"),
       stdio: (server) =>
         compactEntry({
           type: "stdio",
@@ -61,7 +58,7 @@ export const goose = defineHarness({
     }),
     // A hook lives in a plugin directory; each one gets a directory of its own, which needs no manifest.
     hook: hooksDir({
-      dir: { user: inHome(".agents", "plugins"), local: inProject(".agents", "plugins") },
+      dir: loc("goose", "plugin-hooks"),
       events: {
         SessionStart: "SessionStart",
         SessionEnd: "SessionEnd",
@@ -91,9 +88,10 @@ export const goose = defineHarness({
       text: "Goose prefers a project's subagents to yours, Claude Code's .claude/agents included, so in a project with this package installed for Claude Code it runs that copy",
     },
   ],
-  sources: [
+  sources: specSources(
+    "goose",
     "https://goose-docs.ai/docs/guides/config-files.md",
     "https://goose-docs.ai/docs/guides/context-engineering/using-skills.md",
     "https://goose-docs.ai/docs/guides/context-engineering/hooks.md",
-  ],
+  ),
 });

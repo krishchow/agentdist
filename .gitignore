@@ -1,5 +1,7 @@
 node_modules
 dist
 *.tgz
+# The harness path spec is vendored as a packed tarball until it is published.
+!vendor/*.tgz
 .DS_Store
 e2e/results

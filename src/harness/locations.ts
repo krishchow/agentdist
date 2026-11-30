@@ -15,7 +15,12 @@ export function xdgConfig(name: string, ...envVars: string[]): (env: Env) => str
   };
 }
 
-function fromEnv(env: Env, names: string[]): string | undefined {
+/**
+ * The first of `names` that relocates something: set, not empty, and an absolute path. Every
+ * relocation variable is read through this one rule, so a relative value never moves an install
+ * to wherever the process happens to be running.
+ */
+export function fromEnv(env: Env, names: string[]): string | undefined {
   for (const name of names) {
     const value = env.vars[name];
     if (value && isAbsolute(value)) return value;

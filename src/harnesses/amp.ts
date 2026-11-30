@@ -1,32 +1,26 @@
-import { defineHarness, type LocCtx, unsupported } from "../harness/define.js";
+import { defineHarness, unsupported } from "../harness/define.js";
 import { dialect, proseSkillRef, proseToolRef } from "../harness/dialect.js";
-import { configRootExists, xdgConfig } from "../harness/locations.js";
+import { loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import { commandsAsSkills, SHARED_COMMAND_NOTE } from "../surfaces/commands.js";
 import { httpEntry, mcpConfig, stdioEntry } from "../surfaces/mcp.js";
 import { sharedSkills } from "../surfaces/shared.js";
-import { jsonOrJsonc } from "./opencode.js";
 
-const home = xdgConfig("amp");
+const skills = () => sharedSkills({ dir: loc("amp", "shared-skills") });
 
 export const amp = defineHarness({
   id: "amp",
   label: "Amp",
-  configRoot: { user: home, local: ".amp" },
-  detect: configRootExists(home),
+  ...specRoot("amp"),
   dialect: dialect({ toolRef: proseToolRef, skillRef: proseSkillRef }),
   kinds: {
-    skill: sharedSkills(),
+    skill: skills(),
     agent: unsupported("Amp has no user-defined subagents"),
     // Amp has no command files; a skill is its slash command.
-    command: commandsAsSkills(sharedSkills()),
+    command: commandsAsSkills(skills()),
     mcpServer: mcpConfig({
-      file: {
-        user: ({ configRoot }: LocCtx) => jsonOrJsonc(configRoot, "settings"),
-        local: ({ configRoot }: LocCtx) => jsonOrJsonc(configRoot, "settings"),
-      },
-      format: "jsonc",
-      // One flat key with a dot in its name, not a nested object.
-      keyPath: ["amp.mcpServers"],
+      // settings.jsonc if the user keeps one, otherwise settings.json. The key is one flat key with
+      // a dot in its name (`amp.mcpServers`), not a nested object.
+      ...mcpTarget("amp"),
       stdio: stdioEntry(),
       http: httpEntry({}, { envRef: (name) => `\${${name}}` }),
     }),
@@ -40,9 +34,5 @@ export const amp = defineHarness({
       text: "Amp starts a project's MCP servers only once you approve each one (`amp mcp approve <name>`)",
     },
   ],
-  sources: [
-    "https://ampcode.com/docs/markdown/customize/mcp",
-    "https://ampcode.com/docs/markdown/cli/settings",
-    "https://ampcode.com/docs/markdown/customize/skills",
-  ],
+  sources: specSources("amp"),
 });
