@@ -1,7 +1,18 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { install, missingEnv, status, uninstall } from "../src/api.js";
+import { canonicalJson } from "../src/executor/config.js";
+import { hashBytes } from "../src/executor/ledger.js";
 import { defineHarness, unsupported } from "../src/harness/define.js";
 import { dialect } from "../src/harness/dialect.js";
 import { dotHome, inConfig, inHome, inProject } from "../src/harness/locations.js";
@@ -76,15 +87,13 @@ describe("install into Claude Code", () => {
         PreToolUse: [
           {
             matcher: "Bash|Edit",
-            hooks: [
-              { type: "command", command: 'node "$HOME/.agentdist/demo/hooks"/guard.mjs', timeout: 10 },
-            ],
+            hooks: [{ type: "command", command: 'node "$HOME/.claude/hooks/demo"/guard.mjs', timeout: 10 }],
           },
         ],
         SessionStart: [{ hooks: [{ type: "command", command: "echo demo ready" }] }],
       },
     });
-    expect(statSync(join(env.home, ".agentdist/demo/hooks/guard.mjs")).mode & 0o111).not.toBe(0);
+    expect(statSync(join(env.home, ".claude/hooks/demo/guard.mjs")).mode & 0o111).not.toBe(0);
     expect(status("demo", env).user?.harnesses).toEqual(["claude"]);
   });
 
@@ -95,7 +104,8 @@ describe("install into Claude Code", () => {
       "node .claude/skills/demo-setup/scripts/run.mjs check",
     );
     expect(JSON.parse(read(env.projectRoot, ".mcp.json")).mcpServers.demo.command).toBe("npx");
-    expect(existsSync(join(env.projectRoot, ".agentdist/demo.json"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".agentdist"))).toBe(false);
+    expect(status("demo", env).local?.harnesses).toEqual(["claude"]);
     expect(existsSync(join(env.home, ".claude"))).toBe(false);
   });
 
@@ -169,6 +179,88 @@ describe("install into Claude Code", () => {
     expect(types(result)).toEqual(["create"]);
     expect(existsSync(join(env.home, ".claude"))).toBe(false);
     expect(existsSync(join(env.home, ".agentdist"))).toBe(false);
+    expect(existsSync(join(env.home, ".local/state/agentdist"))).toBe(false);
+  });
+});
+
+describe("install records", () => {
+  it("keeps a skills-only checkout clean and separates installations by scope and checkout", () => {
+    const env = sandbox();
+    const state = join(env.home, "custom-state");
+    env.vars.XDG_STATE_HOME = state;
+    const pkg = demo();
+    pkg.nodes = pkg.nodes.filter((node) => node.kind === "skill");
+    const request = { pkg, harnesses: [claude], env };
+    const local = install({ ...request, scope: "local" });
+    const user = install({ ...request, scope: "user" });
+    expect(readdirSync(env.projectRoot)).toEqual([".claude"]);
+    expect(existsSync(join(env.home, ".agentdist"))).toBe(false);
+    expect(local.ledgerFile.startsWith(join(state, "agentdist/projects/"))).toBe(true);
+    expect(user.ledgerFile).toBe(join(state, "agentdist/user/demo.json"));
+    expect(status("demo", env).local?.package).toBe("demo");
+
+    renameSync(env.projectRoot, `${env.projectRoot}-old`);
+    mkdirSync(env.projectRoot);
+    expect(status("demo", env).local).toBeUndefined();
+    expect(uninstall({ pkgName: "demo", scope: "local", env }).applied).toBe(false);
+    expect(status("demo", env).user?.package).toBe("demo");
+  });
+
+  it("migrates a legacy hook and its registration on reinstall, leaving unrelated files alone", () => {
+    const env = sandbox();
+    const root = env.projectRoot;
+    const script = ".agentdist/demo/hooks/guard.mjs";
+    const settings = ".claude/settings.json";
+    const old = {
+      hooks: [{ type: "command", command: 'node "$CLAUDE_PROJECT_DIR/.agentdist/demo/hooks"/guard.mjs' }],
+    };
+    const harnesses = ["claude"];
+    mkdirSync(dirname(join(root, script)), { recursive: true });
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, script), "old");
+    writeFileSync(join(root, settings), JSON.stringify({ hooks: { PreToolUse: [old] } }));
+    writeFileSync(join(root, ".agentdist/keep"), "mine");
+    const legacy = join(root, ".agentdist/demo.json");
+    writeFileSync(
+      legacy,
+      JSON.stringify({
+        ledgerVersion: 1,
+        package: "demo",
+        version: "1.2.3",
+        scope: "local",
+        engine: "0.1.1",
+        installedAt: new Date().toISOString(),
+        harnesses,
+        files: { [script]: { hash: hashBytes("old"), harnesses } },
+        configs: [],
+        items: [
+          {
+            path: settings,
+            format: "json",
+            keyPath: ["hooks", "PreToolUse"],
+            hash: hashBytes(canonicalJson(old)),
+            harnesses,
+            createdFile: true,
+            createdFrom: 1,
+          },
+        ],
+      }),
+    );
+
+    const request = { pkg: demo(), harnesses: [claude], scope: "local" as const, env };
+    expect(status("demo", env).local?.engine).toBe("0.1.1");
+    const preview = install({ ...request, dryRun: true });
+    expect(existsSync(legacy)).toBe(true);
+    expect(existsSync(preview.ledgerFile)).toBe(false);
+    const result = install(request);
+    expect(existsSync(result.ledgerFile)).toBe(true);
+    expect(readdirSync(join(root, ".agentdist"))).toEqual(["keep"]);
+    expect(read(root, settings)).not.toContain(".agentdist");
+    expect(read(root, settings).match(/guard\.mjs/g)).toHaveLength(1);
+    expect(existsSync(join(root, ".claude/hooks/demo/guard.mjs"))).toBe(true);
+    uninstall({ pkgName: "demo", scope: "local", env });
+    expect(existsSync(join(root, ".claude"))).toBe(false);
+    expect(read(root, ".agentdist/keep")).toBe("mine");
   });
 });
 
@@ -195,6 +287,8 @@ describe("ownership", () => {
     const forced = install({ pkg: demo(), harnesses: [claude], scope: "user", env, force: true });
     expect(forced.applied).toBe(true);
     expect(read(mine)).toContain("name: demo-setup");
+    expect(dirname(forced.backupDir!)).toBe(tmpdir());
+    expect(statSync(forced.backupDir!).mode & 0o077).toBe(0);
     expect(read(forced.backupDir!, ".claude/skills/demo-setup/SKILL.md")).toBe("mine");
     expect(JSON.parse(read(forced.backupDir!, ".claude.json")).mcpServers.demo.command).toBe("other");
   });
@@ -350,6 +444,7 @@ describe("hooks", () => {
     uninstall({ pkgName: "demo", scope: "user", env });
     expect(read(settings(env))).toBe(before);
     expect(existsSync(join(env.home, ".agentdist"))).toBe(false);
+    expect(existsSync(join(env.home, ".local/state/agentdist"))).toBe(false);
   });
 
   it("replaces its own registration when the hook changes, and leaves one the user edited", () => {
@@ -368,6 +463,21 @@ describe("hooks", () => {
     writeFileSync(settings(env), JSON.stringify({ hooks }, null, 2));
     uninstall({ pkgName: "demo", scope: "user", env });
     expect(JSON.parse(read(settings(env))).hooks).toEqual({ PreToolUse: [hooks.PreToolUse[0]] });
+  });
+
+  it("puts scripts under each harness root and removes them independently", () => {
+    const env = sandbox();
+    env.vars.CODEX_HOME = join(env.home, "custom codex");
+    install({ pkg: demo(), harnesses: [claude, codex], scope: "user", env });
+    const script = "hooks/demo/guard.mjs";
+    expect(read(env.home, ".claude", script)).toBe(read(env.vars.CODEX_HOME, script));
+    const config = JSON.parse(read(env.vars.CODEX_HOME, "hooks.json"));
+    expect(config.hooks.PreToolUse[0].hooks[0].command).toBe(
+      'node "$HOME/custom codex/hooks/demo"/guard.mjs',
+    );
+    uninstall({ pkgName: "demo", scope: "user", env, harnessIds: ["claude"] });
+    expect(existsSync(join(env.home, ".claude", script))).toBe(false);
+    expect(existsSync(join(env.vars.CODEX_HOME, script))).toBe(true);
   });
 
   it("does not register a hook twice for a harness that also runs Claude Code's", () => {
@@ -392,7 +502,7 @@ describe("hooks", () => {
     // says that it did.
     const kept = uninstall({ pkgName: "demo", scope: "local", env, harnessIds: ["claude"] });
     expect(read(settings)).toContain("guard.mjs");
-    expect(existsSync(join(env.projectRoot, ".agentdist/demo/hooks/guard.mjs"))).toBe(true);
+    expect(existsSync(join(env.projectRoot, ".claude/hooks/demo/guard.mjs"))).toBe(true);
     expect(kept.diagnostics.map((d) => `${d.level} ${d.harness}`)).toEqual(["warn claude", "next copilot"]);
     expect(kept.diagnostics[0]!.message).toContain(".claude/settings.json");
     // The next install gives Copilot a file of its own and takes the registration back out.
@@ -491,7 +601,7 @@ describe("hooks", () => {
         sessionStart: [{ command: "echo demo ready" }],
       },
     });
-    expect(claudeHook.command).toBe('node "$CLAUDE_PROJECT_DIR/.agentdist/demo/hooks"/guard.mjs');
+    expect(claudeHook.command).toBe('node "$CLAUDE_PROJECT_DIR/.claude/hooks/demo"/guard.mjs');
     uninstall({ pkgName: "demo", scope: "local", env });
     expect(existsSync(join(env.projectRoot, ".cursor"))).toBe(false);
   });
@@ -524,7 +634,7 @@ describe("remote MCP servers", () => {
       ".codex/config.toml",
       ".cursor/mcp.json",
       ".gemini/settings.json",
-      ".agentdist/demo.json",
+      ".local/state/agentdist/user/demo.json",
     ]) {
       expect(read(env.home, file)).not.toContain("s3cret");
     }

@@ -91,7 +91,7 @@ sources: specSources("claude"),
 
 Only locations moved. Dialects, entry shapes, event and tool maps, the expression for the project
 directory in a hook command, notes, unsupported reasons and OpenCode's detection of which config
-dialect a file is in stay in TypeScript, as do the engine's own `.agentdist` state paths and the
+dialect a file is in stay in TypeScript, as do the engine's state paths and the
 plugin formats `pack` writes.
 
 Three properties are held by tests rather than by convention:
@@ -149,7 +149,8 @@ only rewriting of content the engine does.
   project's, so with Claude Code in the plan they claim its registration instead of adding one
   that would fire twice. Cursor runs Claude Code's hooks too, but not every file of them, so it
   always gets its own, spelled the way Claude Code's is: Cursor drops a hook of Claude Code's
-  whose command is one of its own.
+  whose command is one of its own. The planner assigns scripts to the selected registration
+  and gives each harness that uses it a claim on those files.
 - A project plan is made knowing what the package's user install owns. A harness with commands of
   its own goes without a command the user install already has as a skill in a directory that
   harness reads, since it would show both.
@@ -171,10 +172,13 @@ ledger alone, such a file is kept where it is and the result says so.
    restores all of them. Files are written to a temporary name and renamed. A config file that is
    a symlink is written through, not replaced.
 
-The **ledger** (`.agentdist/<package>.json` under the repository or the home directory) records each
-file's hash and each config value's hash, with the harnesses that claim it. It is the only basis
-for deletion. Uninstall works from the ledger alone, so it needs no package source, and it removes
-an entry only when its last claiming harness goes.
+The **ledger** records file and config hashes and the harnesses that claim each entry. Uninstall
+can work from the ledger alone and removes an entry only when its last claiming harness goes.
+Under `$XDG_STATE_HOME/agentdist/` (default `~/.local/state/agentdist/`), user installs use
+`user/<package>.json` and local installs use `projects/<id>/<package>.json`. The project ID hashes
+the checkout's real path, device and inode to separate worktrees and replacement checkouts.
+The executor reads legacy `.agentdist/<package>.json` records and migrates each on its next
+successful install. Backups go to a private system temporary directory per run.
 
 Config edits (`src/executor/config.ts`) are textual and surgical: one key changes and every other
 byte stays. Each edit is re-parsed and checked against the intended value before it is written, and

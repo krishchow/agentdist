@@ -3,6 +3,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -12,6 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import type { Env } from "../harness/define.js";
 import { displayPath } from "../ops/plan.js";
@@ -30,9 +32,8 @@ import {
   fromLedgerPath,
   hashBytes,
   type Ledger,
-  ledgerPath,
-  readLedger,
-  STATE_DIR,
+  type LedgerStore,
+  openLedger,
   scopeRoot,
   toLedgerPath,
 } from "./ledger.js";
@@ -74,7 +75,6 @@ class Transaction {
 
   constructor(
     private readonly dryRun: boolean,
-    private readonly backupRoot: string,
     private readonly root: string,
   ) {}
 
@@ -113,14 +113,23 @@ class Transaction {
 
   /** Keep a copy of a file the user changed, before it is replaced or deleted. */
   backup(path: string): string {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    this.backupDir ??= join(this.backupRoot, stamp);
+    // A config backup can contain credentials. mkdtemp creates a private directory for this run.
+    const prefix = join(tmpdir(), "agentdist-backup-");
+    this.backupDir ??= this.dryRun ? `${prefix}XXXXXX` : mkdtempSync(prefix);
     const dest = join(this.backupDir, toLedgerPath(path, this.root).replace(/^\/+/, "").replaceAll(":", ""));
     if (!this.dryRun && !existsSync(dest)) {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, readFileSync(path));
     }
     return dest;
+  }
+
+  /** Move a legacy record only as part of a successful write. Never prune above the state directory. */
+  saveLedger(store: LedgerStore, ledger?: Ledger): void {
+    const file = store.file();
+    if (ledger) this.write(file, `${JSON.stringify(ledger, null, 2)}\n`);
+    else if (store.ledger && !store.legacy) this.remove(file, store.stateHome);
+    if (store.legacy) this.remove(store.legacy, this.root);
   }
 
   rollback(): void {
@@ -191,9 +200,9 @@ export function applyInstall(options: InstallOptions): ApplyResult {
   const dryRun = options.dryRun ?? false;
   const root = scopeRoot(scope, env);
   const show = (abs: string) => displayPath(abs, scope, env);
-  const previous = readLedger(pkg.name, scope, env);
-  const ledgerFile = ledgerPath(pkg.name, scope, env);
-  const txn = new Transaction(dryRun, join(root, STATE_DIR, "backup", pkg.name), root);
+  const store = openLedger(pkg.name, scope, env);
+  const previous = store.ledger;
+  const txn = new Transaction(dryRun, root);
 
   const actions: Action[] = [];
   const conflicts: Conflict[] = [];
@@ -203,7 +212,7 @@ export function applyInstall(options: InstallOptions): ApplyResult {
     actions,
     conflicts,
     diagnostics: plan.diagnostics,
-    ledgerFile,
+    ledgerFile: store.file(),
     backupDir: txn.backupDir,
   });
 
@@ -420,7 +429,11 @@ export function applyInstall(options: InstallOptions): ApplyResult {
       continue;
     }
     const recorded = nextItems.at(-1)!;
-    if (owned?.createdFrom) recorded.createdFrom = owned.createdFrom;
+    // A new script path changes the item's hash, but the array it lives in is still ours.
+    const createdFrom = previous?.items.find(
+      (entry) => entry.createdFrom && sameKey(entry, stored, item.keyPath),
+    )?.createdFrom;
+    if (createdFrom) recorded.createdFrom = createdFrom;
     else if (!owned && !present) {
       const from = missingFrom(
         editorFor(item.format),
@@ -496,8 +509,10 @@ export function applyInstall(options: InstallOptions): ApplyResult {
       configs: nextConfigs,
       items: nextItems,
     };
-    if (plan.files.length + plan.configs.length + plan.items.length === 0) txn.remove(ledgerFile, root);
-    else txn.write(ledgerFile, `${JSON.stringify(ledger, null, 2)}\n`);
+    txn.saveLedger(
+      store,
+      plan.files.length + plan.configs.length + plan.items.length === 0 ? undefined : ledger,
+    );
   } catch (error) {
     txn.rollback();
     throw error;
@@ -523,9 +538,9 @@ export function applyUninstall(options: UninstallOptions): ApplyResult {
   const dryRun = options.dryRun ?? false;
   const root = scopeRoot(scope, env);
   const show = (abs: string) => displayPath(abs, scope, env);
-  const ledgerFile = ledgerPath(pkgName, scope, env);
-  const ledger = readLedger(pkgName, scope, env);
-  const txn = new Transaction(dryRun, join(root, STATE_DIR, "backup", pkgName), root);
+  const store = openLedger(pkgName, scope, env);
+  const ledger = store.ledger;
+  const txn = new Transaction(dryRun, root);
   const actions: Action[] = [];
   const result = (applied: boolean): ApplyResult => ({
     applied,
@@ -533,7 +548,7 @@ export function applyUninstall(options: UninstallOptions): ApplyResult {
     actions,
     conflicts: [],
     diagnostics: [],
-    ledgerFile,
+    ledgerFile: store.file(),
     backupDir: txn.backupDir,
   });
   if (!ledger) return result(false);
@@ -636,9 +651,9 @@ export function applyUninstall(options: UninstallOptions): ApplyResult {
 
     const harnesses = remaining(ledger.harnesses);
     if (harnesses.length === 0 || Object.keys(files).length + configs.length + items.length === 0) {
-      txn.remove(ledgerFile, root);
+      txn.saveLedger(store);
     } else {
-      txn.write(ledgerFile, `${JSON.stringify({ ...ledger, harnesses, files, configs, items }, null, 2)}\n`);
+      txn.saveLedger(store, { ...ledger, harnesses, files, configs, items });
     }
   } catch (error) {
     txn.rollback();

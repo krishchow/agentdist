@@ -309,7 +309,7 @@ describe("the spec adapter", () => {
   });
 
   it("names no harness directory in the hooks surface", () => {
-    // It does join paths: under the engine's own state directory, and a file name onto a directory
+    // It does join paths: under the supplied config root, and a file name onto a directory
     // a harness gave it. What it must not have is a harness's location.
     const source = readFileSync(join(__dirname, "..", "src", "surfaces", "hooks.ts"), "utf8");
     for (const stray of [

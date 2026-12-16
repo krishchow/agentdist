@@ -33,7 +33,7 @@
     {
       "name": "demo-guard",
       "type": "command",
-      "command": "node \"$GEMINI_PROJECT_DIR/.agentdist/demo/hooks\"/guard.mjs",
+      "command": "node \"$GEMINI_PROJECT_DIR/.gemini/hooks/demo\"/guard.mjs",
       "timeout": 10000
     }
   ]
@@ -49,9 +49,6 @@
     }
   ]
 }
-
-=== .agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
 
 === .agents/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>
@@ -99,3 +96,6 @@ You review changes. Use mcp_demo_doctor to check the environment.
 === .gemini/commands/demo-ship.toml
 description = "Ship the current change"
 prompt = "Ship {{args}} using the `demo-ship-it` skill."
+
+=== .gemini/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>

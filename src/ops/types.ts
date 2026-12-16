@@ -17,6 +17,8 @@ export interface FileOp {
   path: string;
   content: string | Uint8Array;
   executable?: boolean;
+  /** A supporting file that follows the hook registration chosen by the planner. */
+  hookScript?: boolean;
   /**
    * Other paths the harness would read this same artifact from. If another harness in the plan
    * already writes one of them, this op is dropped and that file is claimed instead, so the

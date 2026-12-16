@@ -198,7 +198,7 @@
       }
     },
     "hooksDir": {
-      "description": "Directory of files the hook commands run, installed once and shared by every harness.",
+      "description": "Directory of files installed under the harness config directory for commands that use {{hooks_dir}}.",
       "type": "string"
     },
     "environment": {

@@ -18,7 +18,7 @@ const show = (path, scope) =>
 function cell(harness, kind, scope) {
   const plan = planInstall(pkg, [harness], scope, env);
   const ops = [...plan.items, ...plan.configs, ...plan.files].filter(
-    (op) => op.claims[0].node.startsWith(`${kind}:`) && !op.path.includes("/.agentdist/"),
+    (op) => op.claims[0].node.startsWith(`${kind}:`) && !op.hookScript,
   );
   if (ops.length === 0) return "—";
   const op = ops.find((o) => o.path.endsWith("SKILL.md")) ?? ops[0];

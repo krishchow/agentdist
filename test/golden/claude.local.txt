@@ -30,7 +30,7 @@
   "hooks": [
     {
       "type": "command",
-      "command": "node \"$CLAUDE_PROJECT_DIR/.agentdist/demo/hooks\"/guard.mjs",
+      "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/demo\"/guard.mjs",
       "timeout": 10
     }
   ]
@@ -45,9 +45,6 @@
     }
   ]
 }
-
-=== .agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
 
 === .claude/agents/demo-reviewer.md
 ---
@@ -67,6 +64,9 @@ argument-hint: "[target]"
 ---
 
 Ship $ARGUMENTS using /demo-ship-it.
+
+=== .claude/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>
 
 === .claude/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>

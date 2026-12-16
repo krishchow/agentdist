@@ -25,9 +25,9 @@ export function rawOps(harness: HarnessDef | string, scope: Scope, env: Env): Ar
   return pkg.nodes.flatMap((node) => {
     const handler = def.kinds[node.kind] as { plan(n: Node, c: PlanCtx): Op[] | Skip };
     const ops = handler.plan(node, ctx);
-    // The engine's own state directory is not a harness location.
+    // Hook scripts are separate from harness registrations.
     return Array.isArray(ops)
-      ? ops.filter((op) => !op.path.split(sep).includes(".agentdist")).map((op) => ({ node, op }))
+      ? ops.filter((op) => op.type !== "file" || !op.hookScript).map((op) => ({ node, op }))
       : [];
   });
 }

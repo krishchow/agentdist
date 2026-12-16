@@ -23,9 +23,6 @@
   "timeout": 300
 }
 
-=== ~/.agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
-
 === ~/.agents/plugins/demo-greet/hooks/hooks.json
 {
   "hooks": {
@@ -51,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$HOME/.agentdist/demo/hooks\"/guard.mjs",
+            "command": "node \"$HOME/.config/goose/hooks/demo\"/guard.mjs",
             "timeout": 10
           }
         ]
@@ -99,6 +96,9 @@ disable-model-invocation: true
 ---
 
 Ship the arguments given after the command using the `demo-ship-it` skill.
+
+=== ~/.config/goose/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>
 
 === ~/.goose/agents/demo-reviewer.md
 ---

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Env } from "../harness/define.js";
+import { fromEnv } from "../harness/locations.js";
 import { Scope } from "../schema/manifest.js";
 
 /**
@@ -68,26 +69,54 @@ export const Ledger = z.object({
 });
 export type Ledger = z.infer<typeof Ledger>;
 
-export const STATE_DIR = ".agentdist";
-
 /** The directory a scope's paths are recorded relative to: the repository, or the user's home. */
 export function scopeRoot(scope: Scope, env: Env): string {
   return scope === "user" ? env.home : env.projectRoot;
 }
 
-export function ledgerPath(pkgName: string, scope: Scope, env: Env): string {
-  return join(scopeRoot(scope, env), STATE_DIR, `${pkgName}.json`);
+/** A replacement checkout at the same path must not inherit permission to remove files. */
+function projectKey(root: string): string {
+  const stat = statSync(root, { bigint: true, throwIfNoEntry: false });
+  return hashBytes(stat ? `${realpathSync(root)}:${stat.dev}:${stat.ino}` : resolve(root));
+}
+
+export interface LedgerStore {
+  stateHome: string;
+  /** Resolve again on write in case this install created the project directory. */
+  file: () => string;
+  ledger?: Ledger;
+  legacy?: string;
+}
+
+export function openLedger(pkgName: string, scope: Scope, env: Env): LedgerStore {
+  const stateHome = fromEnv(env, ["XDG_STATE_HOME"]) ?? join(env.home, ".local", "state");
+  const root = scopeRoot(scope, env);
+  const name = `${pkgName}.json`;
+  const file = () =>
+    scope === "user"
+      ? join(stateHome, "agentdist", "user", name)
+      : join(stateHome, "agentdist", "projects", projectKey(root), name);
+  const store: LedgerStore = { stateHome, file };
+  const current = file();
+  const legacy = join(root, ".agentdist", name);
+  const path = existsSync(current) ? current : legacy;
+  if (!existsSync(path)) return store;
+  const parsed = Ledger.safeParse(JSON.parse(readFileSync(path, "utf8")));
+  if (!parsed.success || parsed.data.package !== pkgName)
+    throw new Error(`${path} is not a ledger for ${pkgName}`);
+  // Running from the home directory can expose the same legacy path at both scopes.
+  if (path === legacy && parsed.data.scope !== scope) return store;
+  if (parsed.data.scope !== scope) throw new Error(`${path} is not a ${scope} ledger`);
+  store.ledger = parsed.data;
+  if (path === legacy) store.legacy = legacy;
+  return store;
 }
 
 export function readLedger(pkgName: string, scope: Scope, env: Env): Ledger | undefined {
-  const path = ledgerPath(pkgName, scope, env);
-  if (!existsSync(path)) return undefined;
-  const parsed = Ledger.safeParse(JSON.parse(readFileSync(path, "utf8")));
-  if (!parsed.success) throw new Error(`${path} is not a ledger this version of the engine can read`);
-  return parsed.data;
+  return openLedger(pkgName, scope, env).ledger;
 }
 
-/** Paths under the scope root are stored relative, so a committed local ledger works on any machine. */
+/** Keep installed paths relative to the scope, even though the ledger lives outside it. */
 export function toLedgerPath(abs: string, root: string): string {
   const rel = relative(root, abs);
   return rel.startsWith("..") || isAbsolute(rel) ? abs : rel.split(sep).join("/");
