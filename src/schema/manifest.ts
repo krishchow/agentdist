@@ -199,7 +199,9 @@ export const AgentDist = z.strictObject({
   hooksDir: z
     .string()
     .optional()
-    .describe("Directory of files the hook commands run, installed once and shared by every harness."),
+    .describe(
+      "Directory of files installed under the harness config directory for commands that use {{hooks_dir}}.",
+    ),
   environment: z
     .record(envName, EnvVar)
     .default({})

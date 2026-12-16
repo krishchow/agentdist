@@ -113,6 +113,8 @@ function printResult(result: ApplyResult, write: (text: string) => void, verb: s
       `  ${symbol[line.type] ?? " "} ${line.type === "backup" ? `backed up to ${line.detail}` : line.target + detail}\n`,
     );
   }
+  if (result.backupDir)
+    write("  ! Backups are temporary. Copy any you want to keep before the system clears them.\n");
   if (unchanged > 0) write(`  ${unchanged} already up to date\n`);
   if (result.actions.length === 0) write(`  nothing to ${verb}\n`);
 

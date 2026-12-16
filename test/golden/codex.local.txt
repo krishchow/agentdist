@@ -36,7 +36,7 @@
   "hooks": [
     {
       "type": "command",
-      "command": "node \"$(git rev-parse --show-toplevel)/.agentdist/demo/hooks\"/guard.mjs",
+      "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/demo\"/guard.mjs",
       "timeout": 10
     }
   ]
@@ -51,9 +51,6 @@
     }
   ]
 }
-
-=== .agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
 
 === .agents/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>
@@ -99,3 +96,6 @@ Ship the arguments given after the command using the `demo-ship-it` skill.
 name = "demo-reviewer"
 description = "Reviews a change before it ships."
 developer_instructions = "You review changes. Use mcp__demo__doctor to check the environment."
+
+=== .codex/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>

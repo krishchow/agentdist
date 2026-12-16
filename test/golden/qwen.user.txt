@@ -27,7 +27,7 @@
   "hooks": [
     {
       "type": "command",
-      "command": "node \"$HOME/.agentdist/demo/hooks\"/guard.mjs",
+      "command": "node \"$HOME/.qwen/hooks/demo\"/guard.mjs",
       "name": "demo-guard",
       "timeout": 10
     }
@@ -44,9 +44,6 @@
     }
   ]
 }
-
-=== ~/.agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
 
 === ~/.agents/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>
@@ -94,3 +91,6 @@ argument-hint: "[target]"
 ---
 
 Ship {{args}} using /demo-ship-it.
+
+=== ~/.qwen/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>

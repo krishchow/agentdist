@@ -48,6 +48,7 @@ export const cursor = defineHarness({
       // identical to its own. It skips Claude Code's file when no group in it has a matcher, so
       // Cursor always gets its own copy.
       projectDir: "$CLAUDE_PROJECT_DIR",
+      shareScriptsWith: "claude",
       // An edit is a Write here; there is no separate Edit tool.
       tools: { Bash: "Shell", Read: "Read", Write: "Write", Edit: "Write", Grep: "Grep", Task: "Task" },
       // Entries are flat: no group around the command.

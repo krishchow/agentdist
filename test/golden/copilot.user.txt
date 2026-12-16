@@ -30,9 +30,6 @@
   }
 }
 
-=== ~/.agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
-
 === ~/.copilot/agents/demo-reviewer.agent.md
 ---
 name: demo-reviewer
@@ -67,12 +64,15 @@ You review changes. Use demo-doctor to check the environment.
       {
         "type": "command",
         "matcher": "Bash|Edit",
-        "command": "node \"$HOME/.agentdist/demo/hooks\"/guard.mjs",
+        "command": "node \"$HOME/.copilot/hooks/demo\"/guard.mjs",
         "timeoutSec": 10
       }
     ]
   }
 }
+
+=== ~/.copilot/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>
 
 === ~/.copilot/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>

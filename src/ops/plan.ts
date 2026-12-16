@@ -135,6 +135,7 @@ export function planInstall(
   const show = (abs: string) => displayPath(abs, scope, env);
   const label = (id: string | undefined) => harnesses.find((h) => h.id === id)?.label ?? id;
 
+  const scripts = new Map<Claim, FileOp[]>();
   const proposed: Array<{ op: Op; claim: Claim; harness: HarnessDef }> = [];
   for (const harness of harnesses) {
     let current: Node | undefined;
@@ -167,7 +168,13 @@ export function planInstall(
         continue;
       }
       const claim: Claim = { harness: harness.id, node: nodeId(node) };
-      for (const op of result) proposed.push({ op, claim, harness });
+      for (const op of result) {
+        if (op.type === "file" && op.hookScript) {
+          const files = scripts.get(claim) ?? [];
+          files.push(op);
+          scripts.set(claim, files);
+        } else proposed.push({ op, claim, harness });
+      }
       installed.add(node.kind);
     }
     current = undefined;
@@ -276,6 +283,17 @@ export function planInstall(
     const covering = coveringItem(op.coveredBy, claim);
     if (covering) covering.claims.push(claim);
     else claimFile(op.path, op, claim, harness);
+  }
+
+  // A harness borrowing another's registration also needs its scripts, even if the original
+  // harness is later uninstalled without the package available to re-plan the remaining ones.
+  for (const registration of [...items.values(), ...files.values()]) {
+    const supporting = scripts.get(registration.claims[0]!);
+    if (!supporting) continue;
+    for (const claim of registration.claims) {
+      const harness = harnesses.find((h) => h.id === claim.harness)!;
+      for (const file of supporting) claimFile(file.path, file, claim, harness);
+    }
   }
 
   return {

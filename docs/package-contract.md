@@ -159,8 +159,10 @@ with the reason, the ones it lacks.
 - `matcher` lists canonical tool names for the two tool events. They are translated per harness
   (`Bash` is `Shell` in Cursor, `run_shell_command` in Gemini CLI, `Execute` in Factory). A hook
   whose tools a harness has none of is skipped rather than widened to every tool.
-- `{{hooks_dir}}` in a command is where `hooksDir` was installed. The files are written once per
-  scope, under the engine's own `.agentdist/<package>/hooks`, and shared by every harness.
+- `{{hooks_dir}}` expands to the directory containing the package's hook scripts. Each harness
+  that needs the scripts gets them under its config directory, for example
+  `.claude/hooks/<package>/` or `.codex/hooks/<package>/`. Harnesses that use the same registration
+  or need identical commands share the scripts. Inline commands need no script directory.
 - **The script contract is Claude Code's:** the event as JSON on stdin, exit code 2 to block. The
   harnesses that take hooks honour that much, but the payload differs between them, notably the
   tool's name. A script that inspects its input must accept each harness's names.
@@ -198,15 +200,15 @@ Native plugins are namespaced by the harness itself, so `pack` never prefixes.
 
 ## What the engine promises
 
-- **It only deletes what it wrote.** Every file and config key is recorded in a ledger
-  (`.agentdist/<name>.json` in the repository, or in your home directory). A name or a prefix is
-  never treated as proof of ownership.
+- **It only deletes what it wrote.** The engine records files and config keys under
+  `$XDG_STATE_HOME/agentdist/` (default `~/.local/state/agentdist/`). Each checkout has its own
+  install record. A name or prefix alone never proves ownership.
 - **It will not overwrite what it did not write.** An existing file or config entry that is not in
   the ledger is a conflict, reported before anything changes. `--force` replaces it after backing
   it up.
-- **Your edits are backed up.** A file you changed since the last install is copied to
-  `.agentdist/backup/` before it is updated or removed. A config entry you changed is left in place
-  on uninstall.
+- **Your edits are backed up.** Before changing or removing an edited file, the engine copies it
+  to a private directory in the system temporary folder and reports the path. Copy backups you
+  want to keep before the system clears them. Uninstall leaves edited config entries in place.
 - **Config files stay yours.** The engine changes one key, or one element of a list, and leaves
   every other byte, comment and formatting choice alone. A file it cannot parse is never touched.
 - **What was already there stays.** An entry that was present and identical before the install is

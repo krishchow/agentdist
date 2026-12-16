@@ -31,9 +31,6 @@
   }
 }
 
-=== .agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
-
 === .github/agents/demo-reviewer.agent.md
 ---
 name: demo-reviewer
@@ -68,12 +65,15 @@ You review changes. Use demo-doctor to check the environment.
       {
         "type": "command",
         "matcher": "Bash|Edit",
-        "command": "node .agentdist/demo/hooks/guard.mjs",
+        "command": "node .github/hooks/demo/guard.mjs",
         "timeoutSec": 10
       }
     ]
   }
 }
+
+=== .github/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>
 
 === .github/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>

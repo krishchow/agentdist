@@ -123,6 +123,16 @@ ordinary markdown subagent handler pointed at a different directory. Adding one 
   every file it touched.
 - When a harness cannot take something, it says which and why.
 
+## Where install records go
+
+The installer keeps ownership records under `~/.local/state/agentdist/` (or
+`$XDG_STATE_HOME/agentdist/`). A fresh clone or moved checkout has its own install history.
+Hook scripts live with the tool that runs them, for example in `.claude/hooks/<package>/`
+or `.codex/hooks/<package>/`. The CLI prints the path to any temporary backups.
+
+If you have an older `.agentdist/` directory, rerun the package's installer to move its record
+and update hook commands. Existing backups and unrelated files stay in place.
+
 ## How it works
 
 ```

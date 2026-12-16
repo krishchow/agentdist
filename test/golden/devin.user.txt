@@ -29,7 +29,7 @@
   "hooks": [
     {
       "type": "command",
-      "command": "node \"$HOME/.agentdist/demo/hooks\"/guard.mjs",
+      "command": "node \"$HOME/.config/devin/hooks/demo\"/guard.mjs",
       "timeout": 10
     }
   ]
@@ -44,9 +44,6 @@
     }
   ]
 }
-
-=== ~/.agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
 
 === ~/.agents/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>
@@ -85,6 +82,9 @@ description: Reviews a change before it ships.
 ---
 
 You review changes. Use `doctor` (demo MCP tool) to check the environment.
+
+=== ~/.config/devin/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>
 
 === ~/.config/devin/skills/demo-ship/SKILL.md
 ---

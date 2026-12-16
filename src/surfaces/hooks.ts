@@ -1,9 +1,9 @@
-import { join } from "node:path";
-import { STATE_DIR, scopeRoot } from "../executor/ledger.js";
+import { isAbsolute, join } from "node:path";
 import type { Handler, PlanCtx, ScopedLoc } from "../harness/define.js";
 import { reads } from "../harness/spec.js";
 import type { HookNode } from "../ir/nodes.js";
-import { renderHooksDir } from "../ir/templates.js";
+import { renderHooksDir, usesHooksDir } from "../ir/templates.js";
+import { configRootOf, displayPath } from "../ops/plan.js";
 import type { ConfigFormat, FileOp, JsonValue, Op } from "../ops/types.js";
 import type { HookEvent } from "../schema/manifest.js";
 
@@ -17,30 +17,32 @@ export interface NativeHook {
   timeoutSec?: number;
 }
 
-/**
- * The package's hook files, installed once per scope under the engine's own directory and shared
- * by every harness, so a hook script exists in one place however many harnesses call it.
- */
-function hookFiles(ctx: PlanCtx): { dir: string; ops: FileOp[] } {
-  const dir = join(scopeRoot(ctx.scope, ctx.env), STATE_DIR, ctx.pkg.name, "hooks");
-  const ops: FileOp[] = ctx.pkg.hookFiles.map((file) => ({
+/** Scripts live beside the harness configuration, including when the user relocated it. */
+function scriptDir(ctx: PlanCtx, options: HookEventsOptions): string {
+  const partner = ctx.harnesses.find((h) => h.id === options.shareScriptsWith);
+  const root = partner ? configRootOf(partner, ctx.scope, ctx.env) : ctx.configRoot;
+  return join(root, "hooks", ctx.pkg.name);
+}
+
+function hookFiles(node: HookNode, dir: string, ctx: PlanCtx): FileOp[] {
+  if (!usesHooksDir(node.command)) return [];
+  return ctx.pkg.hookFiles.map((file) => ({
     type: "file",
+    hookScript: true,
     path: join(dir, ...file.rel.split("/")),
     content: file.bytes,
     executable: file.executable,
   }));
-  return { dir, ops };
 }
 
-/**
- * How a hook command spells the directory its files are in. A user install is under the home
- * directory. A repository install is under the project, which a hook's working directory is not
- * guaranteed to be, so the harness's own variable for it is used when it has one.
- */
-function hooksDirExpression(ctx: PlanCtx, projectDir: string | undefined): string {
-  const rel = `${STATE_DIR}/${ctx.pkg.name}/hooks`;
-  if (ctx.scope === "user") return `"$HOME/${rel}"`;
-  return projectDir ? `"${projectDir}/${rel}"` : rel;
+/** Expand only the harness's project expression or $HOME, never shell syntax in a directory name. */
+function hooksDirExpression(dir: string, ctx: PlanCtx, projectDir: string | undefined): string {
+  const path = displayPath(dir, ctx.scope, ctx.env);
+  const escapePath = (s: string) => s.replace(/["\\$`]/g, "\\$&");
+  if (path.startsWith("~/")) return `"$HOME/${escapePath(path.slice(2))}"`;
+  if (isAbsolute(path)) return `"${escapePath(path)}"`;
+  if (projectDir) return `"${projectDir}/${escapePath(path)}"`;
+  return /^[a-zA-Z0-9._/-]+$/.test(path) ? path : `"${escapePath(path)}"`;
 }
 
 export interface HookEventsOptions {
@@ -51,6 +53,8 @@ export interface HookEventsOptions {
    * harness sets: `$CLAUDE_PROJECT_DIR`. Without one, a repository install uses a relative path.
    */
   projectDir?: string;
+  /** Use the same command path as this harness when both are installed, for command deduplication. */
+  shareScriptsWith?: string;
   /**
    * The harness's names for tools in a hook matcher, when they are not the ones its subagent
    * tool lists use. A tool mapped to `null` cannot be matched.
@@ -58,7 +62,12 @@ export interface HookEventsOptions {
   tools?: Record<string, string | null>;
 }
 
-function toNative(node: HookNode, ctx: PlanCtx, options: HookEventsOptions): NativeHook | string {
+function toNative(
+  node: HookNode,
+  ctx: PlanCtx,
+  options: HookEventsOptions,
+  scripts: string,
+): NativeHook | string {
   const event = options.events[node.event];
   if (!event) return `${ctx.harness.label} has no ${node.event} hook`;
   let tools: string[] | undefined;
@@ -77,7 +86,7 @@ function toNative(node: HookNode, ctx: PlanCtx, options: HookEventsOptions): Nat
     name: `${ctx.pkg.name}-${node.name}`,
     event,
     tools,
-    command: renderHooksDir(node.command, hooksDirExpression(ctx, options.projectDir)),
+    command: renderHooksDir(node.command, hooksDirExpression(scripts, ctx, options.projectDir)),
     timeoutSec: node.timeoutSec,
   };
 }
@@ -113,10 +122,11 @@ export function hooksConfig(options: HooksConfigOptions): Handler<"hook"> {
     plan(node, ctx) {
       const file = options.file[ctx.scope];
       if (!file) return { skip: `no ${ctx.scope}-scope hook configuration` };
-      const hook = toNative(node, ctx, options);
+      const scripts = scriptDir(ctx, options);
+      const hook = toNative(node, ctx, options, scripts);
       if (typeof hook === "string") return { skip: hook };
       const path = file(ctx);
-      const ops: Op[] = hookFiles(ctx).ops;
+      const ops: Op[] = hookFiles(node, scripts, ctx);
       ops.push({
         type: "config-item",
         path,
@@ -149,11 +159,12 @@ export function hooksDir(options: HookFilesOptions): Handler<"hook"> {
     plan(node, ctx) {
       const dir = options.dir[ctx.scope];
       if (!dir) return { skip: `no ${ctx.scope}-scope hook directory` };
-      const hook = toNative(node, ctx, options);
+      const scripts = scriptDir(ctx, options);
+      const hook = toNative(node, ctx, options, scripts);
       if (typeof hook === "string") return { skip: hook };
       const { name, content } = options.file(hook);
       return [
-        ...hookFiles(ctx).ops,
+        ...hookFiles(node, scripts, ctx),
         {
           type: "file",
           path: join(dir(ctx), name),

@@ -3,9 +3,6 @@
 [info] mcpServer:demo skipped: no local-scope MCP configuration
 [info] mcpServer:demo-remote skipped: no local-scope MCP configuration
 
-=== .agentdist/demo/hooks/guard.mjs (executable)
-<93 bytes, copied as is>
-
 === .agents/plugins/demo-greet/hooks/hooks.json
 {
   "hooks": {
@@ -31,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agentdist/demo/hooks/guard.mjs",
+            "command": "node .goose/hooks/demo/guard.mjs",
             "timeout": 10
           }
         ]
@@ -87,3 +84,6 @@ description: Reviews a change before it ships.
 ---
 
 You review changes. Use `doctor` (demo MCP tool) to check the environment.
+
+=== .goose/hooks/demo/guard.mjs (executable)
+<93 bytes, copied as is>

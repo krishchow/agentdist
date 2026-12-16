@@ -23,5 +23,5 @@ export function usesHooksDir(value: string): boolean {
 }
 
 export function renderHooksDir(value: string, dir: string): string {
-  return value.replace(HOOKS_DIR, dir);
+  return value.replace(HOOKS_DIR, () => dir);
 }
