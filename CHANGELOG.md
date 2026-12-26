@@ -1,5 +1,17 @@
 # agentdist
 
+## 0.2.0
+
+### Minor Changes
+
+- [#9](https://github.com/krishchow/agentdist/pull/9) [`2290738`](https://github.com/krishchow/agentdist/commit/2290738ce0b665445376a60b897ad70256a80401) Thanks [@krishchow](https://github.com/krishchow)! - Install hook scripts under each harness’s config directory. Keep install records in user state and backups in a private temporary directory. Existing `.agentdist/` installs migrate on reinstall. Each checkout now has its own install history.
+
+- [#12](https://github.com/krishchow/agentdist/pull/12) [`9a3b2a0`](https://github.com/krishchow/agentdist/commit/9a3b2a055cc29bf521ad9896659c49e43ca7fcb1) Thanks [@krishchow](https://github.com/krishchow)! - Install an MCP server from files inside the package. Set `serversDir` and use `{{servers_dir}}` in the server's command, and every harness runs one copy from the user's data directory, without npm or the network.
+
+### Patch Changes
+
+- [#11](https://github.com/krishchow/agentdist/pull/11) [`339af45`](https://github.com/krishchow/agentdist/commit/339af45978a1452c6cbfdc28aae5ac1a19497c56) Thanks [@krishchow](https://github.com/krishchow)! - Keep a file that was already there, identical, when a package is uninstalled or stops shipping it. This matches what was already done for config entries.
+
 ## 0.1.1
 
 ### Patch Changes
