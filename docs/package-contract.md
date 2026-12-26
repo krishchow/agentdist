@@ -123,8 +123,9 @@ A server is one of two shapes.
 
 ### Servers in the package
 
-A server does not have to be on npm. Put the built files in `serversDir` and refer to them as
-`{{servers_dir}}` in `command`, `args` or an `env` value:
+A server does not have to be on npm, and neither does the package: see
+[Install from a private repository](../README.md#install-from-a-private-repository). Put the built
+files in `serversDir` and refer to them as `{{servers_dir}}` in `command`, `args` or an `env` value:
 
 ```jsonc
 "scopes": ["user"],

@@ -90,6 +90,36 @@ agentdist validate ./my-package          # check it against the contract
 agentdist pack ./my-package [--check]    # regenerate its native plugin manifests
 ```
 
+## Install from a private repository
+
+A package does not have to be on npm. `npx` can run it straight from a Git repository, public or
+private:
+
+```bash
+npx -y "git+https://github.com/acme/agent-tools.git#v1.0.0" install
+```
+
+npm fetches the repository with the user's own Git login, so they need read access to it but no npm
+account or token. If Git cannot sign in to GitHub over HTTPS, run `gh auth setup-git` first. People
+who use an SSH key can replace the start of the address with `git+ssh://git@github.com/`.
+
+The tag must contain:
+
+- `package.json`, with a `bin` entry for the script that calls `runCli`, and `agentdist` in
+  `dependencies` unless it is bundled into that script
+- `agentdist.json` and the content directories
+- any built files, committed to the tag and listed under `files` in `package.json`; npm drops files
+  that `.gitignore` matches unless `files` lists them
+
+To include an MCP server, bundle it with its dependencies and declare it with
+[`serversDir`](docs/package-contract.md#servers-in-the-package). The installer copies it to the
+user's machine, so starting it later needs neither the network nor the repository.
+
+Pass the same command as `bin` to `runCli`, so the commands the installer suggests are ones the
+user can run. To update, run `install` with a newer tag. To remove everything it added, use
+`uninstall`. In a large repository, consider a release tag whose commit holds only the built
+package.
+
 ## Three ways a package reaches a harness
 
 | | Where | Updates | How |
@@ -146,7 +176,7 @@ produces. See [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Version 0.1. Paths and config shapes were checked against each harness's documentation in November
+Version 0.2. Paths and config shapes were checked against each harness's documentation in November
 2026 (notes in [docs/research](docs/research)). They have been exercised end to end against
 sandboxed home directories, and Codex and OpenCode were confirmed to load what the engine writes;
 the other harnesses have not been tested against their real applications. Reports of a path or
