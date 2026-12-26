@@ -38,6 +38,8 @@ import {
   toLedgerPath,
 } from "./ledger.js";
 
+const ADOPTED = "it was there before this package was installed, so it was left in place";
+
 export type ActionType = "create" | "update" | "unchanged" | "adopt" | "remove" | "keep" | "backup";
 
 export interface Action {
@@ -230,6 +232,7 @@ export function applyInstall(options: InstallOptions): ApplyResult {
     const node = file.claims[0]?.node;
     nextFiles[key] = { hash, harnesses: [...new Set(file.claims.map((c) => c.harness))], node };
     const owned = previous?.files[key];
+    if (owned?.adopted) nextFiles[key].adopted = true;
 
     if (!existsSync(file.path) && !isSymlink(file.path)) {
       actions.push({ type: "create", target: show(file.path), node });
@@ -242,6 +245,7 @@ export function applyInstall(options: InstallOptions): ApplyResult {
     }
     const onDisk = hashBytes(readFileSync(file.path));
     if (onDisk === hash) {
+      if (!owned) nextFiles[key].adopted = true;
       actions.push({ type: owned ? "unchanged" : "adopt", target: show(file.path), node });
     } else if (owned) {
       const edited = onDisk !== owned.hash;
@@ -272,6 +276,10 @@ export function applyInstall(options: InstallOptions): ApplyResult {
     if (key in nextFiles) continue;
     const path = fromLedgerPath(key, root);
     if (!existsSync(path)) continue;
+    if (entry.adopted) {
+      actions.push({ type: "keep", target: show(path), detail: ADOPTED, node: entry.node });
+      continue;
+    }
     const edited = hashBytes(readFileSync(path)) !== entry.hash;
     actions.push({
       type: "remove",
@@ -566,6 +574,10 @@ export function applyUninstall(options: UninstallOptions): ApplyResult {
       }
       const path = fromLedgerPath(key, root);
       if (!existsSync(path)) continue;
+      if (entry.adopted) {
+        actions.push({ type: "keep", target: show(path), detail: ADOPTED, node: entry.node });
+        continue;
+      }
       const edited = hashBytes(readFileSync(path)) !== entry.hash;
       if (edited) actions.push({ type: "backup", target: show(path), detail: show(txn.backup(path)) });
       actions.push({ type: "remove", target: show(path), node: entry.node });
