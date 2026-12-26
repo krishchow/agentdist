@@ -6,7 +6,7 @@ import { AgentDist, MANIFEST_FILE } from "../schema/manifest.js";
 import { parseDoc } from "./markdown.js";
 import type { AgentNode, CommandNode, Node, Package, SkillFile, SkillNode } from "./nodes.js";
 import { findRefs } from "./refs.js";
-import { usesHooksDir } from "./templates.js";
+import { usesHooksDir, usesServersDir } from "./templates.js";
 
 /** Every problem found in a package, reported together instead of one per run. */
 export class PackageError extends Error {
@@ -77,7 +77,9 @@ export function loadPackage(root: string): Package {
   const problems: string[] = [];
   const nodes: Node[] = [];
 
-  const contentDir = (key: "skills" | "agents" | "commands" | "hooksDir"): string | undefined => {
+  const contentDir = (
+    key: "skills" | "agents" | "commands" | "hooksDir" | "serversDir",
+  ): string | undefined => {
     const rel = manifest[key];
     if (rel === undefined) return undefined;
     const path = resolve(dir, rel);
@@ -199,6 +201,18 @@ export function loadPackage(root: string): Package {
     }
   }
 
+  const serversDir = contentDir("serversDir");
+  const serverFiles = serversDir ? readFiles(serversDir) : [];
+  for (const node of nodes) {
+    if (node.kind !== "mcpServer" || node.transport !== "stdio" || !usesServersDir(node)) continue;
+    const where = `${MANIFEST_FILE} → mcpServers.${node.name}`;
+    if (!manifest.serversDir)
+      problems.push(`${where}: it uses {{servers_dir}} but the package has no serversDir`);
+    // A project's config is committed, and a path into one person's home would break for the rest.
+    if (manifest.scopes.includes("local"))
+      problems.push(`${where}: {{servers_dir}} is a path on one computer, so set "scopes": ["user"]`);
+  }
+
   const hooksDir = contentDir("hooksDir");
   const hookFiles = hooksDir ? readFiles(hooksDir) : [];
   for (const [name, hook] of Object.entries(manifest.hooks)) {
@@ -223,7 +237,7 @@ export function loadPackage(root: string): Package {
   if (nodes.length === 0) problems.push("the package declares nothing to install");
 
   if (problems.length > 0) throw new PackageError(dir, problems);
-  return { root: dir, name: manifest.name, version: version!, manifest, nodes, hookFiles };
+  return { root: dir, name: manifest.name, version: version!, manifest, nodes, hookFiles, serverFiles };
 }
 
 function packageJsonVersion(dir: string): string | undefined {

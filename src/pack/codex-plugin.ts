@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { dialect, proseToolRef } from "../harness/dialect.js";
 import { codexMcpEntry } from "../harnesses/codex.js";
+import { usesServersDir } from "../ir/templates.js";
 import { pluginContent } from "./content.js";
-import { json, type PackTarget } from "./types.js";
+import { json, LEFT_OUT, type PackTarget } from "./types.js";
 
 const Options = z.strictObject({
   /**
@@ -85,7 +86,8 @@ export const codexPlugin: PackTarget = {
     if (servers.length) {
       const entries: Record<string, unknown> = {};
       for (const server of servers) {
-        if (server.transport === "stdio") entries[server.name] = codexMcpEntry(server);
+        if (server.transport === "stdio" && usesServersDir(server)) notes.push(LEFT_OUT(server.name));
+        else if (server.transport === "stdio") entries[server.name] = codexMcpEntry(server);
         // A plugin's MCP file is documented for remote servers only as a type and a URL.
         else if (Object.keys(server.headers).length === 0)
           entries[server.name] = { type: "http", url: server.url };

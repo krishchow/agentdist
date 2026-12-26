@@ -84,6 +84,22 @@ describe("loadPackage", () => {
     rmSync(dir, { recursive: true });
   });
 
+  it("checks a server that runs files from the package", () => {
+    const dir = copy();
+    const file = join(dir, "agentdist.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    manifest.mcpServers.own = { command: "node", args: ["{{servers_dir}}/server.mjs"] };
+    writeFileSync(file, JSON.stringify(manifest));
+    const found = problems(dir).join("\n");
+    expect(found).toMatch(/mcpServers.own: it uses \{\{servers_dir\}\} but the package has no serversDir/);
+    expect(found).toMatch(/mcpServers.own: .* so set "scopes": \["user"\]/);
+    manifest.scopes = ["user"];
+    manifest.serversDir = "../elsewhere";
+    writeFileSync(file, JSON.stringify(manifest));
+    expect(problems(dir)).toEqual(['serversDir: "../elsewhere" is outside the package']);
+    rmSync(dir, { recursive: true });
+  });
+
   it("checks hooks and remote servers", () => {
     const dir = copy();
     const manifest = JSON.parse(readFileSync(join(dir, "agentdist.json"), "utf8"));

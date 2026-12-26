@@ -191,6 +191,12 @@ export const AgentDist = z.strictObject({
     .record(identifier, McpServer)
     .default({})
     .describe("MCP servers to register with each harness, keyed by server name."),
+  serversDir: z
+    .string()
+    .optional()
+    .describe(
+      'Directory of files copied to the user\'s data directory for stdio servers that use {{servers_dir}}. Needs "scopes": ["user"].',
+    ),
 
   hooks: z
     .record(identifier, Hook)

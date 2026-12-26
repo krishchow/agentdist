@@ -26,3 +26,7 @@ export interface PackTarget {
 }
 
 export const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+/** The note for a server that runs files of the package, in a format that cannot point at them. */
+export const LEFT_OUT = (name: string) =>
+  `server "${name}" is left out: agentdist does not know how this format refers to files in the package`;

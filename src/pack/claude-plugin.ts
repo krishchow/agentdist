@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { dialect } from "../harness/dialect.js";
-import type { Package } from "../ir/nodes.js";
-import { renderHooksDir } from "../ir/templates.js";
+import type { Package, StdioServerNode } from "../ir/nodes.js";
+import { renderHooksDir, renderServersDir } from "../ir/templates.js";
 import type { JsonValue } from "../ops/types.js";
 import { claudeStyleHook } from "../surfaces/hooks.js";
 import { compactEntry, entryHeaders } from "../surfaces/mcp.js";
@@ -20,6 +20,15 @@ const Options = z.strictObject({
 
 const envRef = (name: string) => `\${${name}}`;
 
+/** A directory of the package, as a path in the installed plugin. */
+const inPlugin = (dir = "") => `\${CLAUDE_PLUGIN_ROOT}/${dir.replace(/^\.\//, "").replace(/\/$/, "")}`;
+
+/** The plugin is the whole package, so a server's files are already beside it. */
+function stdioServer(server: StdioServerNode, pkg: Package) {
+  const { command, args, env } = renderServersDir(server, inPlugin(pkg.manifest.serversDir));
+  return compactEntry({ command, args, env });
+}
+
 function mcpServers(pkg: Package) {
   return Object.fromEntries(
     pkg.nodes
@@ -27,7 +36,7 @@ function mcpServers(pkg: Package) {
       .map((s) => [
         s.name,
         s.transport === "stdio"
-          ? compactEntry({ command: s.command, args: s.args, env: s.env })
+          ? stdioServer(s, pkg)
           : compactEntry({ type: "http", url: s.url, headers: entryHeaders(s, envRef) }),
       ]),
   );
@@ -36,7 +45,7 @@ function mcpServers(pkg: Package) {
 /** `hooks.json` in Claude Code's own shape, with commands pointed at the plugin's install directory. */
 function hooksFile(pkg: Package) {
   const hooks: Record<string, JsonValue[]> = {};
-  const dir = `"\${CLAUDE_PLUGIN_ROOT}/${(pkg.manifest.hooksDir ?? "").replace(/^\.\//, "").replace(/\/$/, "")}"`;
+  const dir = `"${inPlugin(pkg.manifest.hooksDir)}"`;
   for (const node of pkg.nodes) {
     if (node.kind !== "hook") continue;
     const hook = claudeStyleHook({

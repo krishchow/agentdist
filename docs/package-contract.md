@@ -87,6 +87,7 @@ filled into an MCP server's `command` and `args`.
 | `engine`, `name`, `version` | everything | `name` is lowercase letters, digits and hyphens |
 | `skills`, `agents`, `commands` | install, pack | directories inside the package |
 | `mcpServers` | install, pack | stdio or HTTP servers; see [MCP servers](#mcp-servers) |
+| `serversDir` | install, pack | files a stdio server runs from the package itself; see [Servers in the package](#servers-in-the-package) |
 | `hooks`, `hooksDir` | install, pack | lifecycle hooks and the files they run; see [Hooks](#hooks) |
 | `environment` | install, status | what each variable is for and whether it is required; values are never read or stored |
 | `namespace` | install | how vendored names avoid collisions (below) |
@@ -119,6 +120,29 @@ A server is one of two shapes.
 "hosted": { "transport": "http", "url": "https://mcp.acme.dev/mcp",
             "headers": { "Authorization": "Bearer {{env:ACME_TOKEN}}" } }
 ```
+
+### Servers in the package
+
+A server does not have to be on npm. Put the built files in `serversDir` and refer to them as
+`{{servers_dir}}` in `command`, `args` or an `env` value:
+
+```jsonc
+"scopes": ["user"],
+"serversDir": "./dist",
+"mcpServers": { "acme": { "command": "node", "args": ["{{servers_dir}}/server.js"] } }
+```
+
+- Install copies the directory to `$XDG_DATA_HOME/agentdist/<package>/`, by default
+  `~/.local/share/agentdist/<package>/`. Every harness runs that one copy, so starting the server
+  needs neither the network nor the original package.
+- Installing a newer version replaces the files at the same path. Uninstall removes them once no
+  harness uses them.
+- Nothing is built and no dependencies are installed. Bundle the server into files that run as they
+  are.
+- The package must declare `"scopes": ["user"]`. A project's configuration is usually committed, and
+  a path on one computer would not work for anyone else.
+- `pack` points a Claude Code plugin at the files inside the plugin. The other formats leave the
+  server out and say so.
 
 **Credentials never go in the manifest, and the engine never writes one.** There are two ways a
 remote server gets authenticated:

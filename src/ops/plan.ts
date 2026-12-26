@@ -7,8 +7,10 @@ import {
   type PlanCtx,
   type Skip,
 } from "../harness/define.js";
+import { fromEnv } from "../harness/locations.js";
 import { installedName, type Node, type NodeKind, nodeId, type Package } from "../ir/nodes.js";
 import { type Ref, replaceRefs } from "../ir/refs.js";
+import { renderServersDir, usesServersDir } from "../ir/templates.js";
 import type { Scope } from "../schema/manifest.js";
 import {
   type Claim,
@@ -39,6 +41,12 @@ export function displayPath(abs: string, scope: Scope, env: Env): string {
     return posix(relative(env.projectRoot, abs)) || ".";
   if (isInside(env.home, abs)) return `~/${posix(relative(env.home, abs))}`;
   return posix(abs);
+}
+
+/** One copy per user, which every harness runs. It does not move between versions, so configs hold. */
+export function serversDirOf(pkg: Package, env: Env): string {
+  const data = fromEnv(env, ["XDG_DATA_HOME"]) ?? join(env.home, ".local", "share");
+  return join(data, "agentdist", pkg.name);
 }
 
 export function makeCtx(
@@ -131,6 +139,7 @@ export function planInstall(
 ): Plan {
   const files = new Map<string, PlannedFile>();
   const configs = new Map<string, PlannedConfig>();
+  const serversDir = serversDirOf(pkg, env);
   const diagnostics: Diagnostic[] = [];
   const show = (abs: string) => displayPath(abs, scope, env);
   const label = (id: string | undefined) => harnesses.find((h) => h.id === id)?.label ?? id;
@@ -148,7 +157,10 @@ export function planInstall(
     const ctx = makeCtx(pkg, harness, scope, env, harnesses, (message) => note("warn", message));
     const installed = new Set<NodeKind>();
 
-    for (const node of pkg.nodes) {
+    for (const declared of pkg.nodes) {
+      const bundled =
+        declared.kind === "mcpServer" && declared.transport === "stdio" && usesServersDir(declared);
+      const node = bundled ? renderServersDir(declared, serversDir) : declared;
       current = node;
       const handler = harness.kinds[node.kind] as { plan(n: Node, c: PlanCtx): Op[] | Skip };
       const userSkills = alreadyAsUserSkill(node, harness, scope, env, atUserScope);
@@ -168,6 +180,14 @@ export function planInstall(
         continue;
       }
       const claim: Claim = { harness: harness.id, node: nodeId(node) };
+      if (bundled) {
+        for (const { rel, bytes, executable } of pkg.serverFiles)
+          proposed.push({
+            op: { type: "file", path: join(serversDir, rel), content: bytes, executable },
+            claim,
+            harness,
+          });
+      }
       for (const op of result) {
         if (op.type === "file" && op.hookScript) {
           const files = scripts.get(claim) ?? [];
