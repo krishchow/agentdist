@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { StdioServerNode } from "../ir/nodes.js";
-import type { PackTarget } from "./types.js";
+import { usesServersDir } from "../ir/templates.js";
+import { LEFT_OUT, type PackTarget } from "./types.js";
 
 const Options = z.strictObject({
   /** The patch file, which `dsh.bundle.patch` in package.json must point at. */
@@ -29,14 +30,16 @@ export const dshBundle: PackTarget = {
     const npmPackage = options.npmPackage ?? packageJsonName(pkg.root);
     if (!npmPackage) throw new Error("dsh-bundle: set npmPackage, or add a package.json with a name");
     const servers = pkg.nodes.filter(
-      (n) => n.kind === "mcpServer" && n.transport === "stdio",
+      (n) => n.kind === "mcpServer" && n.transport === "stdio" && !usesServersDir(n),
     ) as StdioServerNode[];
     const notes = pkg.nodes.flatMap((n) =>
       n.kind === "hook" || (n.kind === "mcpServer" && n.transport === "http")
         ? [
             `${n.kind === "hook" ? "hook" : "remote server"} "${n.name}" is left out: this target writes stdio servers and skills only`,
           ]
-        : [],
+        : n.kind === "mcpServer" && n.transport === "stdio" && usesServersDir(n)
+          ? [LEFT_OUT(n.name)]
+          : [],
     );
     const skills = pkg.manifest.skills?.replace(/^\.\//, "").replace(/\/$/, "");
 

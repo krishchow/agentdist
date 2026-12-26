@@ -147,6 +147,10 @@
         ]
       }
     },
+    "serversDir": {
+      "description": "Directory of files copied to the user's data directory for stdio servers that use {{servers_dir}}. Needs \"scopes\": [\"user\"].",
+      "type": "string"
+    },
     "hooks": {
       "default": {},
       "description": "Lifecycle hooks to register with each harness, keyed by a name of your choosing.",

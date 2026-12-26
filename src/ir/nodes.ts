@@ -79,6 +79,8 @@ export interface Package {
   nodes: Node[];
   /** The contents of `hooksDir`: what the hook commands run. */
   hookFiles: SkillFile[];
+  /** The contents of `serversDir`: what the package's own stdio servers run. */
+  serverFiles: SkillFile[];
 }
 
 export function nodeId(node: Node): string {

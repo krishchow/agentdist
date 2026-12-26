@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { usesServersDir } from "../ir/templates.js";
 import { compactEntry, headerEnv } from "../surfaces/mcp.js";
 import { usesRefs } from "./content.js";
-import { json, type PackTarget } from "./types.js";
+import { json, LEFT_OUT, type PackTarget } from "./types.js";
 
 const SPEC = "https://agent-plugins.org/schemas/1.0.0";
 
@@ -48,6 +49,8 @@ export const agentPlugin: PackTarget = {
     for (const node of pkg.nodes) {
       if (node.kind === "hook") {
         notes.push(`hook "${node.name}" is left out: the format carries only skills and MCP servers`);
+      } else if (node.kind === "mcpServer" && node.transport === "stdio" && usesServersDir(node)) {
+        notes.push(LEFT_OUT(node.name));
       } else if (node.kind === "mcpServer" && node.transport === "stdio") {
         servers[node.name] = compactEntry({
           type: "stdio",
