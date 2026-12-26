@@ -28,6 +28,11 @@ export const Ledger = z.object({
       harnesses: z.array(z.string()),
       /** The `kind:name` of the package node the file belongs to. */
       node: z.string().optional(),
+      /**
+       * The file was already there, identical, before the package was installed. As for a config
+       * entry, it is not removed: something else put it there and may still need it.
+       */
+      adopted: z.boolean().optional(),
     }),
   ),
   configs: z.array(

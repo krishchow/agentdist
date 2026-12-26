@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -305,6 +306,30 @@ describe("ownership", () => {
     writeFileSync(join(env.home, ".claude.json"), JSON.stringify({ mcpServers: { demo: entry } }));
     const result = install({ pkg: demo(), harnesses: [claude], scope: "user", env });
     expect(result.actions.find((a) => a.target.includes("mcpServers.demo"))?.type).toBe("adopt");
+  });
+
+  it("keeps a file that was already there, through updates and uninstall", () => {
+    const env = sandbox();
+    install({ pkg: demo(), harnesses: [claude], scope: "local", env });
+    const skill = join(env.projectRoot, ".claude/skills/demo-ship-it/SKILL.md");
+    const setup = join(env.projectRoot, ".claude/skills/demo-setup/SKILL.md");
+    const original = read(skill);
+    // A fresh machine: the files are committed, and only one of them is still missing.
+    const fresh = { ...env, home: sandbox().home };
+    rmSync(setup);
+    const adopted = install({ pkg: demo(), harnesses: [claude], scope: "local", env: fresh });
+    expect(adopted.actions.find((a) => a.target.endsWith("demo-ship-it/SKILL.md"))?.type).toBe("adopt");
+    install({ pkg: demo(), harnesses: [claude], scope: "local", env: fresh });
+
+    const next = demo();
+    next.nodes = next.nodes.filter((n) => n.name !== "ship-it");
+    const dropped = install({ pkg: next, harnesses: [claude], scope: "local", env: fresh });
+    expect(dropped.actions.find((a) => a.target.endsWith("demo-ship-it/SKILL.md"))?.type).toBe("keep");
+
+    install({ pkg: demo(), harnesses: [claude], scope: "local", env: fresh });
+    uninstall({ pkgName: "demo", scope: "local", env: fresh });
+    expect(read(skill)).toBe(original);
+    expect(existsSync(setup)).toBe(false);
   });
 
   it("backs up a file the user edited before updating it", () => {

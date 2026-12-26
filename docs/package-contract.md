@@ -211,7 +211,7 @@ Native plugins are namespaced by the harness itself, so `pack` never prefixes.
   want to keep before the system clears them. Uninstall leaves edited config entries in place.
 - **Config files stay yours.** The engine changes one key, or one element of a list, and leaves
   every other byte, comment and formatting choice alone. A file it cannot parse is never touched.
-- **What was already there stays.** An entry that was present and identical before the install is
+- **What was already there stays.** A file or config entry that was present and identical before the install is
   recorded as adopted, and uninstall leaves it.
 - **An install is all or nothing.** Conflicts are found before the first write, and a failure part
   way through restores every file it touched.
