@@ -8,6 +8,7 @@ import {
   checkHookBlock,
   checkHooksOnce,
   checkMcpCall,
+  checkShellAsks,
   checkSkillBody,
   checkSkillScript,
   checkToolRef,
@@ -353,6 +354,13 @@ describe("e2e evidence", () => {
     expect(checkHookBlock([{ event: "PreToolUse" }], false).status).toBe("pass");
     expect(checkHookBlock([{ event: "PreToolUse" }], true).status).toBe("fail");
     expect(checkHookBlock([{ event: "SessionStart" }], false).status).toBe("unverified");
+  });
+
+  it("fails a shell command that ran with nobody to approve it", () => {
+    const asked = [{ kind: "shell", tool: "bash" }];
+    expect(checkShellAsks(asked, false).status).toBe("pass");
+    expect(checkShellAsks(asked, true).status).toBe("fail");
+    expect(checkShellAsks([], false).status).toBe("unverified");
   });
 
   it("checks the conversation a delegation started against the subagent's prompt and grants", () => {

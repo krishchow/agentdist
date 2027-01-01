@@ -9,9 +9,13 @@
  *                  nothing when no session can run offline
  *   env(cell)      extra environment for everything run in the cell
  *   setup(cell)    before the install: the user's own config, such as the model provider
+ *   firstRun       argv that makes the harness run once before the install, where an install on a
+ *                  machine it never ran on goes differently. The `never-run` variant leaves it out
  *   consent(cell)  after the install: what a user approves once (trust a folder, approve a server)
  *   introspect(cell, ctx)  model-free checks; ctx.run(argv) runs in the cell, ctx.evidence collects
  *   session(cell, prompt)  argv for one headless session
+ *   unapproved(cell, prompt)  the same without the flag that approves shell commands, to check that
+ *                  the harness still asks
  *   drive(cell, ctx, prompt)  instead of session, for a harness with no headless mode
  *   reachedModel(record)   whether a recorded request is a model turn (default: every request)
  *   listed         kinds whose canary the session's model request should carry

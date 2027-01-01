@@ -1,31 +1,9 @@
 [warn] agent:reviewer agent reviewer: its tool restrictions could not be expressed for Kilo Code; it gets the harness's default tools
+[warn] mcpServer:demo MCP servers were not added, because Kilo has not run here yet. Run `kilo config check` once, then install again. Otherwise Kilo will turn off approval for shell commands.
+[info] mcpServer:demo skipped: Kilo Code needs a step from you first
+[info] mcpServer:demo-remote skipped: Kilo Code needs a step from you first
 [info] hook:guard skipped: Kilo Code hooks are code plugins, not commands
 [info] hook:greet skipped: Kilo Code hooks are code plugins, not commands
-
-=== ~/.config/kilo/kilo.json (jsonc) → mcp . demo
-{
-  "type": "local",
-  "command": [
-    "npx",
-    "-y",
-    "demo-mcp@1.2.3"
-  ],
-  "environment": {
-    "DEMO_MODE": "1"
-  },
-  "enabled": true
-}
-
-=== ~/.config/kilo/kilo.json (jsonc) → mcp . demo-remote
-{
-  "type": "remote",
-  "enabled": true,
-  "url": "https://mcp.example.com/mcp",
-  "headers": {
-    "Authorization": "Bearer {env:DEMO_API_TOKEN}",
-    "X-Client": "demo"
-  }
-}
 
 === ~/.agents/skills/demo-setup/scripts/run.mjs (executable)
 <76 bytes, copied as is>

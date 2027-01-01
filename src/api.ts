@@ -146,6 +146,21 @@ export interface UninstallRequest {
  * of it, the shared entries are kept where they are and the result says so.
  */
 export function uninstall(request: UninstallRequest): ApplyResult {
+  const { pkgName, scope, env } = request;
+  // Read first: the uninstall may delete it.
+  const ledger = readLedger(pkgName, scope, env);
+  const result = removePackage(request);
+  const diagnostics = [...result.diagnostics];
+  for (const id of request.harnessIds ?? ledger?.harnesses ?? []) {
+    if (!ledger?.configs.some((c) => c.harnesses.includes(id))) continue;
+    const harness = (request.registry ?? HARNESSES).find((h) => h.id === id);
+    const message = harness?.afterConfigRemoved?.({ env, scope });
+    if (message) diagnostics.push({ level: "next", harness: id, message });
+  }
+  return { ...result, diagnostics };
+}
+
+function removePackage(request: UninstallRequest): ApplyResult {
   const { pkgName, scope, env, pkg } = request;
   const ledger = readLedger(pkgName, scope, env);
   const removing = new Set(request.harnessIds ?? ledger?.harnesses ?? []);
