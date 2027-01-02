@@ -1,5 +1,6 @@
 import { defineHarness, unsupported } from "../harness/define.js";
 import { dialect, noToolGrants } from "../harness/dialect.js";
+import { shellAllowed, waitForFirstRun } from "../harness/kilo-shell.js";
 import { loc, mcpTarget, specRoot, specSources } from "../harness/spec.js";
 import { markdownAgents } from "../surfaces/agents.js";
 import { markdownCommands } from "../surfaces/commands.js";
@@ -35,5 +36,10 @@ export const kilo = defineHarness({
     }),
     hook: unsupported("Kilo Code hooks are code plugins, not commands"),
   },
-  sources: specSources("kilo"),
+  wait: { mcpServer: waitForFirstRun },
+  afterConfigRemoved: ({ env, scope }) => (scope === "user" ? shellAllowed(env) : undefined),
+  sources: specSources(
+    "kilo",
+    "https://github.com/Kilo-Org/kilocode/blob/v7.8.32/packages/opencode/src/kilocode/config/config.ts#L462-L558",
+  ),
 });

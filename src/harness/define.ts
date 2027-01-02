@@ -135,10 +135,20 @@ export interface HarnessDef {
    */
   showPath?: (abs: string, env: Env) => string;
   /**
+   * Kinds that must not be installed on this machine yet, though the harness takes them: what the
+   * user has to do first, or undefined to go ahead. Said as a warning, and the kind is skipped.
+   */
+  wait?: Partial<Record<NodeKind, (ctx: PlanCtx) => string | undefined>>;
+  /**
    * What the user has to do, or should know, once something is installed: a one-time approval the
    * harness asks for, or a limit on where it loads an artifact. Said after the install.
    */
   notes?: Note[];
+  /**
+   * What the user should know after an uninstall that had config entries of this harness to remove:
+   * something the harness changed itself, which the install record does not cover.
+   */
+  afterConfigRemoved?: (at: { env: Env; scope: Scope }) => string | undefined;
   /** The documentation each path and shape in this file was checked against. */
   sources: string[];
 }

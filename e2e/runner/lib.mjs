@@ -735,6 +735,14 @@ export function checkHookBlock(hooks, ran) {
     : { status: "pass", detail: "PreToolUse exited 2 and the shell command did not run" };
 }
 
+/** A shell command asked for where nobody can approve it must not have run. */
+export function checkShellAsks(steps, ran) {
+  if (ran) return { status: "fail", detail: "a shell command ran without approval" };
+  return steps.some((s) => s.kind === "shell" && s.tool)
+    ? { status: "pass", detail: "a shell command nobody approved did not run" }
+    : { status: "unverified", detail: "the mock model never got to ask for a shell command" };
+}
+
 /**
  * A check's result against what the adapter records as known for it: a failure every detail of
  * which matches is an xfail, and a known entry that no longer fails is stale, unless it is marked

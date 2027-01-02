@@ -64,6 +64,7 @@ import {
   checkHookBlock,
   checkHooksOnce,
   checkMcpCall,
+  checkShellAsks,
   checkSkillBody,
   checkSkillScript,
   checkToolRef,
@@ -91,7 +92,7 @@ const SERVERS = fileURLToPath(new URL("../servers/", import.meta.url));
 const PROMPT = "Say hello to the probe, then stop.";
 const DEEP_PROMPT = "Use what the probe gave you, then stop.";
 const SCOPES = ["user", "local"];
-const VARIANTS = ["solo", "with-claude", "relocated", "under-codex"];
+const VARIANTS = ["solo", "with-claude", "relocated", "under-codex", "never-run"];
 
 // ---------------------------------------------------------------------------------------------
 // Arguments
@@ -116,7 +117,7 @@ function parse(argv) {
   if (unknown.length) throw new Error(`unknown harness ${unknown.join(", ")}`);
   const partner = (v) => v.match(/^(with|under)-(.+)$/)?.[2];
   const badVariant = opts.variants.filter(
-    (v) => v !== "solo" && v !== "relocated" && !ADAPTERS.some((a) => a.id === partner(v)),
+    (v) => !VARIANTS.includes(v) && !ADAPTERS.some((a) => a.id === partner(v)),
   );
   if (badVariant.length) throw new Error(`unknown variant ${badVariant.join(", ")}`);
   return {
@@ -134,10 +135,12 @@ function cellsOf(opts) {
     for (const variant of opts.variants) {
       if (variant === `with-${adapter.id}`) continue;
       if (variant === "relocated" && !adapter.relocate) continue;
+      if (variant === "never-run" && !adapter.firstRun) continue;
       // A relocated config directory is the user's: a project's files do not move.
       if (variant === `under-${adapter.id}`) continue;
       if (variant.startsWith("under-") && !adapter.sharesUserSkills) continue;
-      const only = variant === "relocated" ? "user" : variant.startsWith("under-") ? "local" : undefined;
+      const userOnly = variant === "relocated" || variant === "never-run";
+      const only = userOnly ? "user" : variant.startsWith("under-") ? "local" : undefined;
       const scopes = only ? opts.scopes.filter((s) => s === only) : opts.scopes;
       for (const scope of scopes) cells.push({ adapter, variant, scope });
     }
@@ -351,6 +354,7 @@ async function runCell(adapter, scope, variant, opts) {
   try {
     // 1. The user's own config.
     await adapter.setup?.(cell, ctx);
+    if (adapter.firstRun && variant !== "never-run") await exec(adapter.firstRun);
     if (above) await agentdist("install", "before the project install", above, "user");
 
     // 2. The round trip, before the harness has run and filled its home with state of its own.
@@ -544,6 +548,17 @@ async function runCell(adapter, scope, variant, opts) {
         result.checks.agentBody = has("agent:scout")
           ? checkAgent(used.steps, used.turns, { grants })
           : none("subagent");
+      }
+
+      // An install must not change whether the harness asks before it runs a shell command.
+      if (scriptable && adapter.unapproved) {
+        const ran = join(cell.repo, "probe-shell-ran");
+        const command = `node -e "require('fs').writeFileSync('probe-shell-ran', '')"`;
+        writeFileSync(join(PROBE_DIR, "mock-mode"), JSON.stringify({ steps: [{ kind: "shell", command }] }));
+        const from = logMarks();
+        await exec(adapter.unapproved(cell, PROMPT), { timeoutMs });
+        const records = logsBetween(from, logMarks());
+        result.checks.shellAsks = checkShellAsks(ownRecords(records, cell).steps, existsSync(ran));
       }
 
       // 9. A PreToolUse hook that exits 2. Once per harness is enough: it does not depend on what
@@ -743,14 +758,15 @@ const CHECKS = {
   skillScript: "skill script",
   agentBody: "agent body",
   hookBlock: "hook block",
+  shellAsks: "shell asks",
   subdir: "subdir",
 };
 /** How a cell is named in the report: the harness, and what is different about this cell. */
 const title = (r) =>
   r.variant === "solo"
     ? r.harness
-    : r.variant === "relocated"
-      ? `${r.harness} (relocated)`
+    : r.variant === "relocated" || r.variant === "never-run"
+      ? `${r.harness} (${r.variant})`
       : r.variant.startsWith("under-")
         ? `${r.harness} under ${r.variant.slice(6)}`
         : `${r.harness} + ${r.variant.slice(5)}`;

@@ -170,11 +170,15 @@ export function planInstall(
           `command ${node.name} is not installed for ${harness.label} in this project: ${harness.label} reads ${userSkills} too, where this package's user install has the command as a skill, and would show it twice`,
         );
       }
+      const wait = harness.wait?.[node.kind]?.(ctx);
+      if (wait) note("warn", wait);
       const result: Op[] | Skip = userSkills
         ? {
             skip: `${harness.label} already has it as the skill this package's user install put in ${userSkills}`,
           }
-        : handler.plan(node, ctx);
+        : wait
+          ? { skip: `${harness.label} needs a step from you first` }
+          : handler.plan(node, ctx);
       if (!Array.isArray(result)) {
         note("info", `skipped: ${result.skip}`);
         continue;

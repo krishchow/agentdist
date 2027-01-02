@@ -16,7 +16,8 @@ const show = (path, scope) =>
   scope === "local" ? path.replace(`${env.projectRoot}/`, "") : path.replace(env.home, "~");
 
 function cell(harness, kind, scope) {
-  const plan = planInstall(pkg, [harness], scope, env);
+  // Where things go, not whether this machine is ready for them.
+  const plan = planInstall(pkg, [{ ...harness, wait: undefined }], scope, env);
   const ops = [...plan.items, ...plan.configs, ...plan.files].filter(
     (op) => op.claims[0].node.startsWith(`${kind}:`) && !op.hookScript,
   );

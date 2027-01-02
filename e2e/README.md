@@ -30,6 +30,7 @@ own, with its own home and repository:
 | `solo`        | nothing: the harness alone                                                                                                                               | every harness, both scopes                                           |
 | `with-claude` | `agentdist install --harness claude,<id>`: the planner shares files between the two, and several harnesses read Claude Code's files as well as their own | every harness but Claude Code, both scopes                           |
 | `relocated`   | the harness's config directory is moved out of the home by its own variable (`CODEX_HOME`, `GEMINI_CLI_HOME`, ...), for agentdist and the harness alike  | user scope, for each harness whose adapter has `relocate`            |
+| `never-run`   | the harness has not run before the install; in the other variants it has                                                                                 | user scope, for each harness whose adapter has `firstRun`            |
 | `under-codex` | the package is already installed for Codex at user scope, which puts the command in `~/.agents/skills` as a skill; then the project install              | project scope, for each harness whose adapter has `sharesUserSkills` |
 
 `--variant with-<id>` and `under-<id>` take any harness id; only the ones above run by default.
@@ -66,6 +67,7 @@ Being listed is not working. After the first two sessions the mock plays a scrip
 | skill script | runs the `node {{skill_dir}}/scripts/mark.mjs` line of that body | the script ran, from inside the cell                                                                                                                                     |
 | agent body   | hands a task to `probe-scout`                                    | a conversation starts with `PROBE_AGENT_SCOUT_BODY`, offered the shell and the stdio server's tool and not the HTTP server's, where the harness has a tool list at all   |
 | hook block   | calls the shell while `PreToolUse` exits 2 (solo cells)          | the hook fired and the shell command did not run                                                                                                                         |
+| shell asks   | calls the shell in a session without the flag that approves it   | the command did not run (Kilo, whose adapter has `unapproved`)                                                                                                           |
 | subdir       | repeats the first session from `sub/dir` (solo, project scope)   | nothing that loaded at the project's root is missing                                                                                                                     |
 
 These need a headless session against a mock that can take a model turn, so Cursor, Devin, Amp and
