@@ -1,5 +1,11 @@
 # agentdist
 
+## 0.2.1
+
+### Patch Changes
+
+- [#14](https://github.com/krishchow/agentdist/pull/14) [`bf0fa18`](https://github.com/krishchow/agentdist/commit/bf0fa1831a3a38fa0da4f29ec8ca8494d74a3ade) Thanks [@krishchow](https://github.com/krishchow)! - Kilo Code: do not add an MCP server for the user before Kilo has run once. Kilo took the new settings file for an old one and stopped asking before shell commands. The install now says to run `kilo config check` first, and an uninstall says when that permission is set.
+
 ## 0.2.0
 
 ### Minor Changes
